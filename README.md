@@ -7,7 +7,7 @@ SAP Standard ABAP 7.62 Open SQL 독학용 브라우저 앱입니다. SCARR, SPFL
 이 폴더에서 PowerShell을 열고 다음 명령을 실행합니다.
 
 ```powershell
-py -m http.server 8000
+py -m https://auagfe-0217.github.io/OpenSql-test/
 ```
 
 브라우저에서 [http://localhost:8000](http://localhost:8000)을 엽니다. `index.html`을 직접 열어도 동작하지만, 로컬 웹 서버 실행을 권장합니다. 종료할 때는 PowerShell 창에서 `Ctrl+C`를 누릅니다.

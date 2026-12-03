@@ -23,6 +23,7 @@
   const LABEL = { MANDT: '클라이언트', CARRID: '항공사 코드', CONNID: '항공편 번호', FLDATE: '운항 날짜', PRICE: '운임', CURRENCY: '통화', PLANETYPE: '기종', SEATSMAX: '최대 좌석', SEATSOCC: '예약 좌석', PAYMENTSUM: '결제 합계', CITYFROM: '출발 도시', CITYTO: '도착 도시', DISTANCE: '거리', FLTIME: '비행 시간', COUNTRYFR: '출발 국가', COUNTRYTO: '도착 국가', CARRNAME: '항공사 이름', CURRCODE: '통화 코드', BOOKID: '예약 번호', CUSTOMID: '고객 번호', CUSTTYPE: '고객 유형', CLASS: '좌석 등급', FORCURAM: '외화 금액', LOCCURAM: '현지 통화 금액', ORDER_DATE: '예약 일자', COUNTER: '판매 카운터', AGENCYNUM: '여행사 번호', CANCELLED: '취소 여부', RESERVED: '예약 상태', SMOKER: '흡연 여부', PASSNAME: '탑승자 이름', PASSFORM: '호칭', PASSBIRTH: '생년월일', LUGGWEIGHT: '수하물 무게', WUNIT: '무게 단위', FLTYPE: '전세기 여부', INVOICE: '청구서 발행 여부' };
   const ALIAS = { CARRID: 'AIRLINE', CONNID: 'FLIGHT_NO', FLDATE: 'FLIGHT_DATE', PRICE: 'TICKET_PRICE', CITYFROM: 'ORIGIN', CITYTO: 'DESTINATION', CARRNAME: 'AIRLINE_NAME', SEATSMAX: 'SEATS_TOTAL', SEATSOCC: 'SEATS_TAKEN', DISTANCE: 'DIST', CLASS: 'CABIN', BOOKID: 'BOOKING_NO', CUSTOMID: 'CUSTOMER', FORCURAM: 'FOREIGN_AMT', CURRENCY: 'CURR', PLANETYPE: 'PLANE' };
   const TA = { SCARR: 'C', SPFLI: 'P', SFLIGHT: 'F', SBOOK: 'B' };
+  Object.entries({ DISTID: '거리 단위', PERIOD: '도착 일수 차이', AIRPFROM: '출발 공항', AIRPTO: '도착 공항', DEPTIME: '출발 시각', ARRTIME: '도착 시각', URL: '웹사이트', PAYMENTSUM: '결제 합계', SEATSMAX_B: '비즈니스석 최대 좌석', SEATSOCC_B: '비즈니스석 예약 좌석', SEATSMAX_F: '일등석 최대 좌석', SEATSOCC_F: '일등석 예약 좌석' }).forEach(([k, v]) => { if (!LABEL[k]) LABEL[k] = v; });
   const L = f => (LABEL[f] ? LABEL[f] + '(' + f + ')' : f);
 
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -125,6 +126,164 @@
   const REG = {}; const ORDER = [];
   const def = (id, topic, level, kind, ok, make) => { REG[id] = { id, topic, level, kind, ok: ok || (() => true), make }; ORDER.push(id); };
 
+
+  /* ================= 업무 요청(비즈니스 시나리오) =================
+   * 가상 회사 'SkyBridge 항공 예약 플랫폼': 제휴 항공사(SCARR) → 취항 노선(SPFLI) → 날짜별 운항 일정(SFLIGHT) → 고객 예약(SBOOK).
+   * 각 문제에 담당자의 업무 요청을 붙인다. 시나리오에는 SQL 문법을 넣지 않고(정답 노출 방지) 업무 언어로 상황·이유만 말한다.
+   * 값(항공사 이름, 기준 금액, 기간)은 문제의 바인딩/조건에서 가져와 seed마다 달라진다.
+   */
+  const BIZ = {
+    SCARR: { dept: '제휴관리팀', who: '박지훈 과장', unit: '제휴 항공사' },
+    SPFLI: { dept: '노선기획팀', who: '최유나 대리', unit: '취항 노선' },
+    SFLIGHT: { dept: '수익관리팀', who: '김서연 대리', unit: '운항 일정' },
+    SBOOK: { dept: '고객서비스팀', who: '이도윤 사원', unit: '예약' }
+  };
+  const PERSONA = { '코드 리뷰': { dept: '시스템운영팀', who: '정민재 대리', tag: '성능 개선' }, '오류 수정': { dept: '개발팀', who: '이서준 선임', tag: '장애 대응' }, '문법 변환': { dept: '개발팀', who: '이서준 선임', tag: '코드 현대화' }, '결과 예측': { dept: '교육팀', who: '강하윤 책임', tag: '신입 교육' }, '빈칸 채우기': { dept: '개발팀', who: '이서준 선임', tag: '코드 복원' }, '프로젝트 코드': { dept: '개발팀', who: '이서준 선임', tag: '유지보수' } };
+  const CLASSKO = { Y: '일반석', C: '비즈니스석', F: '일등석' }, CUSTKO = { B: '기업 고객', P: '개인 고객' };
+  const FLAGKO = { CANCELLED: '취소된 예약', SMOKER: '흡연석 예약', FLTYPE: '전세기 노선', INVOICE: '청구서가 발행된 예약' };
+  const hasBat = w => { const ch = String(w).trim().slice(-1), code = ch.charCodeAt(0); if (code >= 0xAC00 && code <= 0xD7A3) return (code - 0xAC00) % 28 !== 0; if (/[0136-8]/.test(ch)) return true; return /[LMNRlmnr]/.test(ch); };
+  const jo = (w, pair) => { const [a, b] = pair.split('/'); if (pair === '으로/로') { const code = String(w).trim().slice(-1).charCodeAt(0); return w + (hasBat(w) && !(code >= 0xAC00 && code <= 0xD7A3 && (code - 0xAC00) % 28 === 8) ? '으로' : '로'); } return w + (hasBat(w) ? a : b); };
+  const num = v => (typeof v === 'number' ? Number(v).toLocaleString('en-US') : String(v));
+  /* 템플릿에 '이(가)', '과(와)'처럼 적어 두면 앞 단어의 받침을 보고 알맞은 조사로 바꾼다 */
+  const fixJosa = t => String(t).replace(/([^\s“”‘’"']+?)(이\(가\)|을\(를\)|은\(는\)|과\(와\)|\(으\)로)(?=[\s,.]|$)/g, (m, w, j) => {
+    const core = w.replace(/\)+$/, ''), bat = hasBat(core), code = core.slice(-1).charCodeAt(0), rieul = code >= 0xAC00 && code <= 0xD7A3 && (code - 0xAC00) % 28 === 8;
+    return w + ({ '이(가)': bat ? '이' : '가', '을(를)': bat ? '을' : '를', '은(는)': bat ? '은' : '는', '과(와)': bat ? '과' : '와', '(으)로': bat && !rieul ? '으로' : '로' })[j];
+  });
+  const quoteFix = t => String(t).replace(/“/g, '‘').replace(/”/g, '’');
+  const carrName = code => { const r = (DB().SCARR || []).find(x => x.CARRID === code); return r ? `${r.CARRNAME}(${code})` : code; };
+  const pretty = (f, v) => { if (v == null || v === '') return ''; const s = String(v); if (f === 'CARRID') return carrName(s); if (f === 'CLASS' && CLASSKO[s]) return `${CLASSKO[s]}(${s})`; if (f === 'CUSTTYPE' && CUSTKO[s]) return `${CUSTKO[s]}(${s})`; return typeof v === 'number' ? num(v) : s; };
+  const fldKo = f => (f ? (LABEL[String(f).toUpperCase()] || f) : '');
+  const BF = { CARR: 'CARRID', CONN: 'CONNID', CITYFR: 'CITYFROM', CUST: 'CUSTOMID' };
+  const bindField = n => { const f = String(n).replace(/^(LV_|S_|P_|GV_)/, ''); if (BF[f]) return BF[f]; return LABEL[f] || (SCHEMA.SFLIGHT.f[f] || SCHEMA.SBOOK.f[f] || SCHEMA.SPFLI.f[f]) ? f : ''; };
+
+  function storyFacts(c, spec, newAnswer, d) {
+    const A = String(newAnswer || ''), tables = String(spec.table || c.table).split(/\s*\+\s*/).map(t => t.trim().toUpperCase());
+    const T0 = tables[0], per = PERSONA[d.kind], biz = per ? { dept: per.dept, who: per.who, unit: (BIZ[T0] || {}).unit || '데이터' } : (BIZ[T0] || BIZ[c.table] || { dept: '업무팀', who: '담당자', unit: '데이터' });
+    const m = (re, i = 1) => (A.match(re) || [])[i], B = spec.bindings || {}, bn = Object.keys(B);
+    const lit = [...A.matchAll(/'((?:[^']|'')+)'/g)].map(x => x[1]).filter(x => x.trim() && !(/\bCASE\b/i.test(A) && /^(FULL|OPEN|ACTIVE|CANCELLED|LONG|SHORT|US|OTHER)$/.test(x)));
+    const kf = m(/\bWHERE\s+\(?\s*(?:\w+~)?([A-Z][A-Z0-9_]*)/i), nf = m(/\b(?:SUM|AVG|MIN|MAX)\(\s*(?:DISTINCT\s+)?(?:\w+~)?([A-Z][A-Z0-9_]*)/i) || c.num, gf = m(/\bGROUP BY\s+(?:\w+~)?([A-Z][A-Z0-9_]*)/i);
+    const gf2 = m(/\bGROUP BY\s+(?:\w+~)?[A-Z][A-Z0-9_]*\s*,?\s*(?:\w+~)?([A-Z][A-Z0-9_]*)/i), of = m(/\bORDER BY\s+(?:\w+~)?([A-Z][A-Z0-9_]*)/i), odesc = /\bORDER BY\s+(?:\w+~)?[A-Z0-9_]+\s+DESC/i.test(A);
+    const df = (c.kindFields && c.kindFields('date')[0]) || m(/\b(FLDATE|ORDER_DATE|PASSBIRTH)\b/i);
+    const bv = (name) => { const v = B[name]; if (v === undefined) return ''; const f = bindField(name) || (/LV_(LOW|HIGH|MIN|VALUE)$/.test(name) ? nf : ''); return Array.isArray(v) ? v.map(y => pretty(f, y)).join(', ') : pretty(f, v); };
+    const cols = (spec.cols || []).map(x => String(x).replace(/\s+AS\s+\w+$/i, '').replace(/^\w+~/, '')).filter(x => /^[A-Z][A-Z0-9_]*$/.test(x)).map(fldKo);
+    const rel = tables.length > 1 ? tables[0] + '>' + tables[tables.length - 1] : '';
+    return {
+      biz, T: T0, tables, A, who: biz.dept + ' ' + biz.who, unit: biz.unit, lit: lit.map(x => (/^[A-Z]{2}$/.test(x) ? carrName(x) : x)), litRaw: lit,
+      kf, kfKo: fldKo(kf), nf, nfKo: fldKo(nf), gf, gfKo: fldKo(gf), gf2Ko: fldKo(gf2), of, ofKo: fldKo(of), odesc, df, dfKo: fldKo(df),
+      n: m(/\bUP TO (\d+) ROWS/i), colsTxt: cols.slice(0, 3).join(', '), b: bn.length ? bv(bn[0]) : '', bv, bn, B, rel, spec, c, d,
+      fn: ({ SUM: '합계', AVG: '평균', MIN: '최솟값', MAX: '최댓값' })[(m(/\b(SUM|AVG|MIN|MAX)\(/i) || '').toUpperCase()] || '', jo
+    };
+  }
+  const REL_STORY = {
+    'SCARR>SPFLI': {
+      inner: ['임원 회의 자료로 “제휴 항공사별 운영 노선”을 한 장으로 정리해 달라는 요청이 왔어요. 지금은 항공사 코드와 노선이 따로 있어서 눈으로 맞춰 보고 있습니다.', '코드만 보이는 표에 항공사 이름을 붙이면 비전문가도 바로 읽을 수 있어요.'],
+      missing: ['제휴 계약은 했는데 아직 운영 노선이 하나도 없는 항공사가 있는지 점검하려고 해요.', '노선이 없는 제휴사는 계약 갱신 때 우선 검토 대상이 됩니다.'],
+      group: ['항공사별로 운영 노선이 몇 개이고 총 비행 거리가 얼마인지 비교 보고서에 넣어야 해요.', '묶어서 집계하면 항공사 규모를 한눈에 비교할 수 있어요.'],
+      exists: ['{cond} 노선을 운영하는 항공사만 골라 홍보 제휴 대상 목록을 만들려고 해요.', '조건에 맞는 노선이 있는 항공사만 남기면 대상이 정확해져요.'],
+      notexists: ['{cond} 노선이 하나도 없는 항공사를 찾고 있어요. 신규 노선 제안 대상이에요.', '“없는 것”을 찾을 때는 존재 여부를 따지는 방식이 가장 안전해요.'],
+      onfilter: ['모든 제휴 항공사를 목록에 그대로 두되, {cond} 노선이 있으면 옆에 함께 보여 주세요.', '조건에 맞는 노선이 없는 항공사도 목록에서 사라지면 안 돼요.'],
+      count: ['모든 항공사에 대해 운영 노선 수를 세어 주세요. 노선이 없는 항공사는 0으로 보여야 해요.', '노선이 없는 항공사가 빠지면 점검 보고서가 틀어져요.'],
+      loop: ['야간 배치가 항공사 수만큼 노선 조회를 반복해서 시간이 너무 오래 걸린다는 운영 알림이 왔어요.', '조회를 한 번에 묶으면 DB 왕복이 항공사 수에서 1회로 줄어요.']
+    },
+    'SCARR>SFLIGHT': {
+      inner: ['항공사 이름과 함께 날짜별 운항 일정, 운임을 보여 주는 가격 비교표가 필요해요.', '운항 일정에는 항공사 코드만 있어서, 이름을 붙이려면 두 테이블을 연결해야 해요.'],
+      missing: ['제휴 항공사 중 이번 시즌 운항 일정이 하나도 등록되지 않은 곳을 찾아 주세요(판매 누락 점검).', '운항 일정이 없으면 고객이 예약할 수 없어서 바로 영업 손실이 생겨요.'],
+      group: ['항공사별 운항 건수와 운임 합계를 월간 실적 보고서에 넣어야 해요.', '항공사별로 묶어 집계하면 실적 비교가 쉬워져요.'],
+      exists: ['{cond} 운항 일정이 있는 항공사만 골라 프로모션 대상 명단을 만들려고 해요.', '조건에 맞는 일정이 있는 항공사만 남기면 대상이 정확해져요.'],
+      notexists: ['{cond} 운항 일정이 하나도 없는 항공사를 찾고 있어요. 운임 인하 협의 대상이에요.', '“없는 것”을 찾을 때는 존재 여부를 따지는 방식이 가장 안전해요.'],
+      onfilter: ['모든 제휴 항공사를 유지하면서, {cond} 운항 일정이 있으면 함께 보여 주세요.', '조건에 맞는 일정이 없는 항공사도 목록에서 사라지면 안 돼요.'],
+      count: ['모든 항공사의 운항 일정 수를 세어 주세요. 일정이 없는 항공사는 0으로 보여야 해요.', '일정이 없는 항공사가 빠지면 누락 점검이 불가능해요.'],
+      loop: ['야간 배치가 항공사마다 운항 일정을 다시 조회하는 바람에 DB 왕복이 많다는 알림이 왔어요.', '한 번의 JOIN으로 읽으면 왕복 횟수가 크게 줄어요.']
+    },
+    'SPFLI>SFLIGHT': {
+      inner: ['노선(출발·도착 도시)별로 날짜 운항 일정과 운임을 한 표로 보고 싶어요.', '노선 정보와 운항 일정이 나뉘어 있어서, 키를 맞춰 연결해야 도시 이름과 운임을 함께 볼 수 있어요.'],
+      missing: ['노선은 만들어 놓았는데 날짜별 운항 일정이 열리지 않은 노선을 찾아 주세요(판매 개시 누락).', '일정이 없는 노선은 고객이 검색해도 나오지 않아요.'],
+      group: ['노선별로 운항 건수와 운임 합계를 구해 노선 수익성 검토에 쓸 거예요.', '노선 단위로 묶어 집계해야 수익성 비교가 가능해요.'],
+      exists: ['{cond} 운항 일정이 있는 노선만 골라 주요 노선 목록에 올릴 거예요.', '조건에 맞는 일정이 있는 노선만 남기면 목록이 정확해져요.'],
+      notexists: ['{cond} 운항 일정이 하나도 없는 노선을 찾고 있어요. 운임 정책을 다시 볼 노선이에요.', '“없는 것”을 찾을 때는 존재 여부를 따지는 방식이 가장 안전해요.'],
+      onfilter: ['모든 노선을 유지하면서, {cond} 운항 일정이 있으면 함께 보여 주세요.', '조건에 맞는 일정이 없는 노선도 목록에서 사라지면 안 돼요.'],
+      count: ['모든 노선에 대해 운항 일정이 몇 건인지 세어 주세요. 일정이 없는 노선은 0으로 보여야 해요.', '0건 노선이 빠지면 판매 개시 누락을 놓칩니다.'],
+      loop: ['야간 배치가 노선마다 운항 일정을 다시 조회해서 느려졌다는 알림이 왔어요.', '노선 수만큼 반복되는 조회를 한 번으로 줄일 수 있어요.']
+    },
+    'SFLIGHT>SBOOK': {
+      inner: ['운항편별 예약 현황(예약 번호, 고객, 좌석 등급)을 한 표로 보고 싶어요.', '예약 정보에는 운항 키만 있어서, 운항 일정과 연결해야 날짜와 운임까지 함께 볼 수 있어요.'],
+      missing: ['운항 일정은 열렸는데 예약이 하나도 없는 항공편을 찾아 프로모션을 걸려고 해요.', '예약이 없는 항공편은 출발 전에 조치하지 않으면 빈 좌석으로 떠나요.'],
+      group: ['운항편별 예약 건수와 외화 금액 합계를 구해 인기 항공편을 파악하려고 해요.', '운항편 단위로 묶어 집계해야 인기도 비교가 가능해요.'],
+      exists: ['{cond} 예약이 있는 운항편만 골라 확정 운항 목록에 올릴 거예요.', '조건에 맞는 예약이 있는 운항편만 남기면 목록이 정확해져요.'],
+      notexists: ['{cond} 예약이 하나도 없는 운항편을 찾고 있어요. 좌석 프로모션 대상이에요.', '“없는 것”을 찾을 때는 존재 여부를 따지는 방식이 가장 안전해요.'],
+      onfilter: ['모든 운항편을 유지하면서, {cond} 예약이 있으면 함께 보여 주세요.', '조건에 맞는 예약이 없는 운항편도 목록에서 사라지면 안 돼요.'],
+      count: ['모든 운항편의 예약 건수를 세어 주세요. 예약이 없는 항공편은 0으로 보여야 해요.', '0건 항공편이 빠지면 프로모션 대상을 놓쳐요.'],
+      loop: ['야간 배치가 운항편마다 예약을 다시 조회해서 DB 부하가 크다는 알림이 왔어요.', '운항편 수만큼 반복되는 조회를 JOIN 한 번으로 줄일 수 있어요.']
+    }
+  };
+  const REL_ALIAS = { 'SCARR>SFLIGHT': 'SCARR>SFLIGHT', 'SPFLI>SBOOK': 'SFLIGHT>SBOOK' };
+  const condPhrase = (x, bTable) => (bTable === 'SFLIGHT' ? `운임이 ${x.bv('LV_MIN') || '기준값'}을 넘는` : bTable === 'SPFLI' ? `거리가 ${x.bv('LV_MIN') || '기준값'}을 넘는` : '취소되지 않은');
+
+  const FAMS = {};
+  const fam = (ids, fn) => ids.forEach(id => { FAMS[id] = fn; });
+  const R = (x, key) => { const e = (REL_STORY[REL_ALIAS[x.rel] || x.rel] || {})[key]; if (!e) return null; const cond = condPhrase(x, x.tables[x.tables.length - 1]); return { sit: e[0].replace('{cond}', cond), why: e[1] }; };
+
+  fam(['projection', 'focused', 'into_corresponding', 'inline_table', 'from_first'], x => ({ sit: `${x.unit} 현황을 회의 자료로 만들어야 해요. ${x.colsTxt || '필요한 항목'}만 한 표로 뽑아 주세요. 지금 화면은 열이 너무 많아서 필요한 숫자를 찾기 힘들어요.`, why: '필요한 열만 읽으면 시스템 부담이 줄고, 담당자가 확인할 정보도 단순해집니다.' }));
+  fam(['alias_columns'], x => { const al = [...x.A.matchAll(/(?:\w+~)?([A-Z][A-Z0-9_]*)\s+AS\s+([A-Z][A-Z0-9_]*)/g)].map(m => `${m[1]}은 ${m[2]}`); return { sit: `보고서 양식의 머리글 이름이 이미 정해져 있어요. ${al.join(', ')}(으)로 이름을 바꿔서 뽑아 주세요.`, why: '시스템 열 이름(영문 약어)과 보고서 머리글이 다를 때는 별칭을 붙여 읽기 쉽게 만듭니다.' }; });
+  fam(['distinct'], x => ({ sit: `${jo(x.gfKo || x.kfKo || '해당 항목', '이/가')} 시스템에 어떤 값들로 들어 있는지 종류만 알고 싶어요. 같은 값이 수백 번 나오면 읽을 수가 없어요.`, why: '값의 종류를 먼저 확인하면 코드 정비나 오입력 점검이 쉬워집니다.' }));
+  fam(['count_distinct'], x => ({ sit: `대시보드 카드에 “서로 다른 ${x.gfKo || '값'}의 수”를 숫자 하나로 표시해야 해요.`, why: '전체 행을 가져와 세는 대신 DB에서 고유 값 개수만 계산하면 훨씬 빠릅니다.' }));
+  fam(['ordering', 'ordering_desc'], x => ({ sit: `${x.unit} 목록을 ${x.ofKo || '기준 항목'} 기준으로 ${x.odesc ? '큰 값부터' : '작은 값부터'} 보고 싶어요. 정렬이 안 돼 있어서 찾는 데 시간이 걸려요.`, why: '정렬해 두면 상위·하위 항목을 눈으로 바로 찾을 수 있어요.' }));
+  fam(['order_multi'], x => ({ sit: `${x.unit}을 먼저 ${x.gfKo || x.ofKo || '분류'}별로 모아 보이게 하고, 같은 묶음 안에서는 ${x.ofKo || '수치'}가 큰 순서로 보고 싶어요.`, why: '기준이 두 개일 때는 앞 기준이 같은 행끼리만 뒤 기준으로 정렬됩니다.' }));
+  fam(['primary_key_order'], x => ({ sit: `감사팀이 원본 대조용으로 ${x.unit}을 시스템에 저장된 기본 키 순서 그대로 달라고 요청했어요.`, why: '기본 키 순서는 DB가 이미 정렬해 둔 순서라 대조 작업에 안전해요.' }));
+  fam(['limit_one', 'limit_three'], x => ({ sit: `전체는 필요 없고 처음 ${x.n || '몇'}건만 미리보기로 확인하면 돼요. 큰 테이블이라 전부 열면 화면이 한참 걸려요.`, why: '건수를 제한하면 데이터가 많아도 빠르게 확인할 수 있어요.' }));
+  fam(['select_single_key'], x => { const keyDesc = x.bn.map(n => `${fldKo(bindField(n))} ${x.bv(n)}`).join(', '); return { sit: `고객 문의 전화가 왔어요. ${keyDesc}에 해당하는 ${x.unit} 한 건을 정확히 찾아 주세요.`, why: '키를 모두 지정해야 정확히 한 건이 보장돼서, 응대 중 다른 고객 정보를 말하는 실수를 막아 줍니다.' }; });
+  fam(['where_project_variable', 'conditions'], x => ({ sit: `선택 화면에서 입력한 ${x.kfKo || '조건'}에 해당하는 ${x.unit}만 보고 싶어요.${x.b ? ` 오늘은 ${jo(x.b, '으로/로')} 조회할게요.` : ''}`, why: '조건 없이 전체를 읽으면 담당 밖 데이터까지 화면에 올라 느려지고 정보가 노출돼요.' }));
+  fam(['where_between'], x => ({ sit: `${jo(x.nfKo || '수치', '이/가')} ${x.bv('LV_LOW')}부터 ${x.bv('LV_HIGH')} 사이인 ${x.unit}만 점검하려고 해요. 범위를 벗어난 건 이번 건과 무관해요.`, why: '범위 조건을 DB에 내려 보내면 필요한 행만 읽어 옵니다. 양 끝 값도 포함돼요.' }));
+  fam(['where_numeric'], x => { const op = (x.A.match(/\s(>=|<=|>|<)\s/) || [])[1]; const w = ({ '>': '초과', '>=': '이상', '<': '미만', '<=': '이하' })[op] || '조건에 맞는'; return { sit: `${x.nfKo}이(가) ${x.bv('LV_VALUE')} ${w}인 ${x.unit}만 골라 주세요. 기준값 근처는 따로 검토할 거예요.`, why: '“초과/이상”, “미만/이하”는 경계값을 포함하는지가 달라서 결과 건수가 달라져요.' }; });
+  fam(['where_date'], x => ({ sit: `${x.dfKo || '날짜'}가 ${x.bv('LV_FROM')}부터 ${x.bv('LV_TO')}까지인 ${x.unit}만 보면 돼요. 이번 분기 마감 점검 기간이에요.`, why: '기간 조건이 없으면 지난 데이터까지 읽어 느려지고 숫자가 섞여요.' }));
+  fam(['where_like'], x => ({ sit: `${x.kfKo || '이름'}이 정확히 기억나지 않아요. '${String(x.B.LV_PATTERN || '').replace('%', '')}'로 시작하는 것만 먼저 찾아볼게요.`, why: '패턴 검색은 앞글자만 알아도 후보를 좁힐 수 있어요. 대소문자도 구분됩니다.' }));
+  fam(['where_in_literal'], x => ({ sit: `${x.lit.slice(0, 2).join('과(와) ') || '지정한 값'} 두 곳만 나란히 비교하는 보고서를 만들 거예요. 다른 곳은 빼 주세요.`, why: '여러 값 중 하나를 고를 때는 값 목록으로 묶으면 조건이 한눈에 보여요.' }));
+  fam(['where_not_in'], x => ({ sit: `이번 분석에서는 ${x.lit[0] || '특정 값'}은 제외하고 나머지 ${x.unit}만 보고 싶어요.`, why: '“아닌 것”을 고를 때는 제외 조건을 정확히 써야 의도치 않은 행이 섞이지 않아요.' }));
+  fam(['where_flag'], x => { const f = (x.A.match(/\b(CANCELLED|SMOKER|FLTYPE|INVOICE)\b/) || [])[1], pos = /=\s*'X'/.test(x.A), ko = FLAGKO[f] || '표시된 항목'; return { sit: pos ? `${ko}만 목록으로 뽑아 주세요. 확인 전화를 돌릴 거예요.` : `${ko}은 빼고 나머지만 필요해요. 정상 건만 집계할 거예요.`, why: f === 'CANCELLED' ? '취소된 예약은 매출과 좌석 점유 계산에서 빼야 해서 취소 표시를 꼭 확인합니다.' : "ABAP의 플래그 필드는 'X'(설정됨)와 초기값(공백)으로 표현해요." }; });
+  fam(['where_not_initial'], x => ({ sit: `${x.kfKo || '항목'}이 비어 있는 행은 입력 누락이라 이번 목록에서 제외하고 싶어요.`, why: '비어 있는 값을 걸러 내면 보고서에 빈 칸이 줄어요.' }));
+  fam(['where_and_or'], x => ({ sit: `${x.lit.slice(0, 2).join(' 또는 ') || '지정한 항공사'} 중에서, ${x.nfKo}이(가) ${x.bv('LV_MIN')} 이상인 ${x.unit}만 보고 싶어요.`, why: '“또는” 조건과 “그리고” 조건을 섞을 때는 묶는 범위에 따라 결과가 완전히 달라져요.' }));
+  fam(['where_column_compare'], x => { const eq = /SEATSOCC(_B)?\s*=\s*SEATSMAX/.test(x.A), b = /_B\b/.test(x.A); return { sit: eq ? `이미 ${b ? '비즈니스석이 ' : ''}만석이 된 운항편을 찾아 주세요. 증편을 검토하려고요.` : `${b ? '비즈니스석에 ' : ''}아직 좌석이 남아 있는 운항편만 찾아 주세요. 프로모션 문자를 보낼 대상이에요.`, why: '두 열을 서로 비교하는 조건은 DB가 행마다 계산해서 ABAP에서 돌리는 것보다 빠릅니다.' }; });
+  fam(['count_all'], x => ({ sit: `대시보드 숫자 카드에 전체 ${x.unit} 수를 표시해야 해요. 목록은 필요 없고 건수만요.`, why: '전체 행을 가져와 세지 말고 DB에서 건수만 세면 빠르고 메모리도 아낍니다.' }));
+  fam(['count_where'], x => ({ sit: `${x.gfKo || x.kfKo || '조건'}이(가) ${x.lit[0] || '특정 값'}인 ${x.unit}이 몇 건인지 숫자만 알려 주세요.`, why: '건수만 필요하면 행을 읽어 오지 말고 조건과 함께 DB에서 세세요.' }));
+  fam(['aggregate_min', 'aggregate_max', 'aggregate_sum', 'aggregate_avg'], x => ({ sit: `경영진 보고서에 ${x.nfKo}의 ${x.fn}을(를) 한 줄로 넣어야 해요. 전체 목록은 필요 없어요.`, why: '합계·평균·최솟값·최댓값은 DB가 가장 빠르게 계산해요.' }));
+  fam(['aggregate_multi'], x => ({ sit: `${x.nfKo}의 최솟값, 최댓값, 평균을 한 번에 보여 주는 요약 카드가 필요해요.`, why: '여러 집계를 한 번의 조회에 모으면 DB를 한 번만 읽어요.' }));
+  fam(['group_count'], x => ({ sit: `${x.gfKo}별로 ${x.unit}이 몇 건씩인지 비교하는 표가 필요해요. 어디에 몰려 있는지 보고 싶어요.`, why: '같은 값끼리 묶어 세면 분포를 한눈에 볼 수 있어요.' }));
+  fam(['group_sum'], x => ({ sit: `${x.gfKo}별 ${x.nfKo} 합계를 구해 주세요. 월간 실적 보고서에 들어가요.`, why: '묶음 기준 열과 합계 열만 있으면 보고서가 바로 완성돼요.' }));
+  fam(['group_having'], x => ({ sit: `${x.gfKo}별 건수를 세되, ${x.bv('LV_MIN_COUNT') || '기준'}건 미만인 곳은 이번 보고서에서 빼고 싶어요. 소규모는 별도로 관리해요.`, why: '집계한 결과로 그룹을 거르는 조건은 묶은 뒤에 적용돼요.' }));
+  fam(['group_where_having'], x => ({ sit: `${x.nfKo}이(가) ${x.bv('LV_MIN')} 이상인 건만 합산 대상으로 삼고, 그중 건수가 ${x.bv('LV_MIN_COUNT') || '기준'}건 이상인 ${x.gfKo}만 보고하려고 해요.`, why: '행을 먼저 거르는 조건과 묶은 뒤 거르는 조건은 적용 시점이 달라요.' }));
+  fam(['group_multi'], x => ({ sit: `${x.gfKo}와 ${x.gf2Ko} 조합별로 몇 건씩인지 교차 집계표를 만들고 싶어요.`, why: '기준이 두 개면 두 열을 모두 묶어야 조합별 건수가 나와요.' }));
+  fam(['topn_group'], x => ({ sit: `${x.gfKo}별 ${x.nfKo} 합계가 큰 상위 3곳만 이사회 보고 자료에 넣을 거예요.`, why: '집계 후 정렬하고 건수를 제한하면 순위표가 바로 나와요.' }));
+  fam(['scalar_sub'], x => ({ sit: `${x.unit} 중에서 ${x.nfKo}이(가) 전체 평균보다 높은 것만 골라 주세요. 이상치 점검이에요.`, why: '평균 같은 기준값은 SQL 안에서 직접 계산하면 값이 바뀌어도 코드를 고칠 필요가 없어요.' }));
+  fam(['subquery'], x => ({ sit: `어떤 값(${x.b || '기준값'})이 나온 적이 있는 항목의 다른 행도 함께 보고 싶어요. 같은 키를 가진 행을 모두 모아 주세요.`, why: '조건에 맞는 키를 먼저 찾고, 그 키로 다시 조회하는 두 단계를 한 문장으로 합칠 수 있어요.' }));
+  fam(['case_expr'], x => { const t = x.T; const s = /FULL/.test(x.A) ? ['운항 목록에 “만석/여유” 표시 열을 붙여 달라는 요청이에요. 영업팀이 색깔로 구분해서 보려고 해요.'] : /ACTIVE/.test(x.A) ? ['예약 목록에 상태 열(취소/유효)을 붙여 달라는 요청이에요. 콜센터가 바로 확인하려고 해요.'] : /LONG/.test(x.A) ? ['노선 목록에 장거리/단거리 구분 열을 붙여 달라는 요청이에요.'] : ['목록에 구분 열을 붙여 달라는 요청이에요.']; return { sit: s[0], why: '조건에 따라 값을 DB에서 계산하면 ABAP 루프에서 IF로 구분하는 것보다 효율적이에요.' }; });
+  fam(['arith_expr'], x => { const s = /SEATS_FREE/.test(x.A) ? '운항 목록에 잔여 좌석 수 열을 계산해서 붙여 주세요. 판매팀이 남은 좌석을 바로 보고 싶어 해요.' : /REVENUE/.test(x.A) ? '운항편별 예상 매출 열을 계산해서 붙여 주세요. 수익관리 회의에서 쓸 거예요.' : '노선별 왕복 거리 열을 계산해서 붙여 주세요. 연료 비용 추정에 필요해요.'; return { sit: s, why: '계산은 DB에서 하면 한 번에 읽어 오면서 바로 쓸 수 있어요.' }; });
+  fam(['appending'], x => ({ sit: `두 ${x.gfKo || '항목'}의 데이터를 하나의 목록에 이어 붙여서 보고서 표를 만들어야 해요.`, why: '앞 조회 결과를 지우지 않고 뒤에 이어 붙이려면 추가 방식으로 받아야 해요.' }));
+  fam(['fae_guard'], x => ({ sit: `다른 화면에서 고른 ${x.kfKo || '키'} 목록(LT_KEYS)에 해당하는 데이터만 조회해야 해요. 목록이 비어 있는 날도 있어요.`, why: '기준 목록이 비어 있으면 조건이 무시되어 전체를 읽는 사고가 생길 수 있어요.' }));
+  fam(['join_inner'], x => R(x, 'inner')); fam(['join_left_null'], x => R(x, 'missing')); fam(['join_group'], x => R(x, 'group'));
+  fam(['exists_sub', 'in_sub'], x => R(x, 'exists')); fam(['not_exists_sub'], x => R(x, 'notexists')); fam(['join_on_filter'], x => R(x, 'onfilter')); fam(['left_join_count'], x => R(x, 'count')); fam(['rev_loop_select'], x => R(x, 'loop'));
+  fam(['join_three'], x => ({ sit: `고객이 “어느 항공사의 어느 노선, 어느 날짜”를 예약했는지 한 화면에서 보고 싶다고 해요. 정보가 ${x.tables.length}개 테이블에 나뉘어 있어요.`, why: '여러 테이블에 나뉜 정보는 키를 따라 차례로 연결하면 한 표로 만들 수 있어요.' }));
+  fam(['rev_star'], x => ({ sit: `야간 배치가 어제부터 2시간 넘게 걸려요. 로그를 보니 테이블 전체 열을 읽는 조회가 있었는데, 실제로 쓰는 열은 ${x.colsTxt || '몇 개'}뿐이에요.`, why: '열을 줄이면 DB에서 옮기는 데이터가 줄어 배치 시간이 짧아져요.' }));
+  fam(['rev_count_rows'], x => ({ sit: `건수만 보여 주는 화면이 ${x.unit} 전체를 읽어 오는 바람에 느려요. 숫자 하나만 필요한데요.`, why: '건수는 DB가 가장 빠르게 셉니다. 내부 테이블로 옮기지 마세요.' }));
+  fam(['rev_single_order'], x => ({ sit: `“가장 낮은 ${x.nfKo}” 항목을 가져와야 하는데 가끔 엉뚱한 값이 나온다는 문의가 왔어요. 키 일부만 지정해서 읽고 있대요.`, why: '키를 전부 주지 않은 단건 조회는 어느 행이 선택될지 보장되지 않아요.' }));
+  fam(['rev_filter_db'], x => ({ sit: `${x.unit} 전체를 읽어 온 뒤 ABAP에서 하나씩 지워 걸러 내는 코드가 있어요. 메모리 경고가 뜨기 시작했어요.`, why: '걸러 낼 조건은 DB에 내려 보내 필요한 행만 읽어 오는 게 가장 효율적이에요.' }));
+  fam(['rev_sum_abap'], x => ({ sit: `${x.nfKo} 합계를 구하려고 전체 행을 읽어 ABAP 루프에서 더하고 있어요. 데이터가 늘면서 점점 느려져요.`, why: '합계는 DB가 가장 빠르게 계산하니 한 문장으로 바꿔 주세요.' }));
+  fam(['fix_groupby'], x => ({ sit: `인수인계 받은 프로그램이 활성화되지 않아요. 구문 오류 내용은 “집계 함수와 함께 쓴 열이 그룹 기준에 없다”는 거예요.`, why: '집계되지 않은 열은 모두 그룹 기준에 포함해야 한다는 규칙이 있어요.' }));
+  fam(['fix_having'], x => ({ sit: `인수인계 받은 프로그램에서 “조건에 집계 함수를 쓸 수 없다”는 오류가 나요. 건수가 기준 이상인 그룹만 남기려던 코드예요.`, why: '묶기 전의 행 조건과 묶은 뒤의 집계 조건은 쓰는 자리가 달라요.' }));
+  fam(['fix_range_eq'], x => ({ sit: `선택 화면의 범위 입력값을 조건에 쓰는 코드가 구문 오류로 활성화되지 않아요. 범위 안에 있는 행만 조회하려던 코드예요.`, why: '선택 범위는 하나의 값이 아니라 여러 구간을 담은 표라서 비교 방식이 달라요.' }));
+  fam(['fix_single_endselect', 'fix_missing_at', 'fix_comma', 'fix_col_at', 'old_to_new'], x => ({ sit: `선배가 넘겨 준 코드가 새 시스템에서 활성화되지 않아요. 구문 오류가 나는 부분을 찾아서 고쳐 달라고 부탁받았어요.`, why: '새 Open SQL 문법은 열 목록, 변수 표기, 절 순서에 정해진 규칙이 있어서 하나만 어긋나도 오류가 나요.' }));
+
+  function storyFor(c, spec, d, variant, newAnswer) {
+    try {
+      const x = storyFacts(c, spec, newAnswer, d), fn = FAMS[variant];
+      let s = fn ? fn(x) : null;
+      const per = PERSONA[d.kind];
+      if (!s || !s.sit) s = { sit: `${x.unit} 데이터를 조회해 달라는 요청이 왔어요. 요구사항을 확인하고 SELECT 문으로 만들어 주세요.`, why: '요청받은 데이터를 정확히, 필요한 만큼만 읽어 오는 것이 Open SQL의 기본이에요.' };
+      return { who: `${x.biz.dept} · ${x.biz.who}`, tag: per ? per.tag : ({ SCARR: '제휴 관리', SPFLI: '노선 분석', SFLIGHT: '운임·좌석 운영', SBOOK: '고객 응대' })[x.T] || '업무 요청', sit: quoteFix(fixJosa(s.sit.replace(/@/g, ''))), why: quoteFix(fixJosa((s.why || '').replace(/@/g, ''))) };
+    } catch (e) { return null; }
+  }
+  function sourceStory(c, purpose, tableKo) {
+    return { who: '개발팀 · 이서준 선임', tag: '유지보수', sit: `${c.project.name} 프로그램을 인수받았어요.${purpose ? ` 코드 주석에 ‘${purpose}’라고 적힌 조회 로직이 있는데,` : ' 아래 조회 로직이 있는데,'} 이 부분을 다시 구현해야 해요. 화면과 다른 로직이 이 조회 결과를 이어서 쓰기 때문에 결과를 받는 곳까지 맞춰야 해요.`, why: '기존 프로그램의 변수명과 결과 형태를 그대로 맞추면 나머지 코드를 고치지 않고 교체할 수 있어요.' };
+  }
 
   /* ================= 문법 모드: 새 문법(7.40+) / 클래식(옛 문법) =================
    * 문제는 새 문법 정답으로 만들고, 클래식 모드에서는 정답·설명을 변환해 보여준다.
@@ -244,6 +403,8 @@
       answer: spec.expects != null ? spec.expects + '\n\n' + (spec.snippet || '') : spec.answer,
       criteria: checks.map(x => x[0]),
       check: code => { const p = canon(code), ps = canonStrict(code); return checks.map(([, fn, raw]) => { try { return !!fn(raw === 'strict' ? ps : raw ? code : p); } catch (e) { return false; } }); },
+      story: ((spec.level || d.level) === '기초') ? null : (spec.story || storyFor(c, spec, d, variant, newAnswer)),
+      ctx: acContext(c, spec, newAnswer, [spec.req, spec.snippet, brief ? JSON.stringify(brief.list) + ' ' + brief.notes.join(' ') : '']),
       syntax, reqList: fixRL(spec.reqList || (brief ? brief.list : null)), varNotes: (spec.reqList ? (spec.varNotes || []) : (brief ? brief.notes : [])).map(n => (syntax === 'classic' ? classicText(n) : n)),
       plain: !!spec.plain, req: spec.req, snippet: spec.snippet || '', preview: spec.preview || null, note: spec.note || '', bindings, expects: spec.expects != null ? String(spec.expects) : null,
       run: () => (ref && ref.ok ? ref.rows : [{ 안내: '이 문제는 가상 실행 결과를 제공하지 않습니다.' }]),
@@ -305,7 +466,7 @@
   def('primary_key_order', T.basic, '기초', '작성', okInfo, c => ({ name: '기본 키 순서로 정렬하기', cols: c.focused, ordered: true, req: `${c.table}에서 ${c.focused.join(', ')}를 조회하되 테이블의 기본 키 순서(PRIMARY KEY)로 정렬하세요.`, answer: fmt({ cols: c.focused, from: c.table, order: 'PRIMARY KEY', into: intoT(c) }), checks: baseChecks(c, c.focused, [K.re('ORDER BY PRIMARY KEY', /\bORDER BY PRIMARY KEY\b/)]) }));
 
   /* ---------- 조건과 범위 ---------- */
-  def('conditions', T.cond, '기초', '작성', c => !!c.where, c => ({ name: '프로젝트 WHERE 조건 적용하기', cols: c.focused, req: `프로젝트 코드의 조건을 유지해 ${c.table}에서 ${c.focused.join(', ')}를 조회하세요: ${esc(c.where)}`, answer: fmt({ cols: c.focused, from: c.table, where: c.where, into: intoT(c) }), checks: baseChecks(c, c.focused, [K.has('프로젝트의 WHERE 조건 유지', c.where)]) }));
+  def('conditions', T.cond, '기초', '작성', c => !!c.where, c => ({ name: '프로젝트 WHERE 조건 적용하기', cols: c.focused, bindings: bindSource(`SELECT ${c.focused.join(', ')} FROM ${c.table} WHERE ${c.where}`, c), req: `프로젝트 코드의 조건을 유지해 ${c.table}에서 ${c.focused.join(', ')}를 조회하세요: ${esc(c.where)}`, answer: fmt({ cols: c.focused, from: c.table, where: c.where, into: intoT(c) }), checks: baseChecks(c, c.focused, [K.has('프로젝트의 WHERE 조건 유지', c.where)]) }));
 
   def('where_project_variable', T.cond, '기초', '작성', c => c.cvars.length > 0, c => {
     const variable = c.cvars[0], f = c.cvars.map(v => c.fields.find(x => v.endsWith(x))).find(Boolean) || c.keyField, isRange = /^S_/i.test(variable);
@@ -761,11 +922,12 @@
       const name = m[3].toUpperCase(), bound = env.bindings[name], first = firstVal(tableOf(m[1]), fieldOf(m[1]));
       let why = `프로그램 변수 @${m[3]}에 담긴 값을 기준으로 행을 고르기 위해서입니다.`;
       if (m[2] === '=' && bound !== undefined && first !== undefined && String(first) !== String(bound)) why += ` 이 조건이 없으면 값과 상관없이 테이블의 첫 행(${colKo(m[1]).split('(')[0]} '${first}')이 읽혀 결과가 달라집니다.`;
-      return { v: `${colKo(m[1])} 값이 변수 ${ann('@' + m[3], env)}${OP_TAIL[m[2]]} 행만`, why };
+      const vt = OP_TAIL[m[2]].replace(/^와/, hasBat(m[3]) ? '과' : '와');
+      return { v: `${colKo(m[1])} 값이 변수 @${m[3]}${vt} 행만${bound !== undefined ? ' (이 문제에서는 ' + showVal(bound) + ')' : ''}`, why };
     }
     if ((m = p.match(new RegExp('^' + ID + "\\s*(=|<>|<=|>=|<|>)\\s*('(?:[^']|'')*'|-?\\d+(?:\\.\\d+)?)$", 'i')))) {
-      const lit = m[3] === "' '" || m[3] === "''" ? '공백(초기값)' : m[3];
-      return { v: `${colKo(m[1])} 값이 ${lit}${OP_TAIL[m[2]]} 행만`, why: '원하는 행만 남기기 위한 고정 조건입니다.' };
+      const blank = m[3] === "' '" || m[3] === "''", lit = blank ? '공백(초기값)' : m[3], tail = OP_TAIL[m[2]].replace(/^와/, hasBat(blank ? '값' : m[3].replace(/^'|'$/g, '')) ? '과' : '와');
+      return { v: `${colKo(m[1])} 값이 ${lit}${tail} 행만`, why: '원하는 행만 남기기 위한 고정 조건입니다.' };
     }
     if ((m = p.match(new RegExp('^' + ID + '\\s*(=|<>|<=|>=|<|>)\\s*' + ID + '$', 'i')))) return { v: `${colKo(m[1])} 값이 ${colKo(m[3])} 값${OP_TAIL[m[2]].replace(/^와/, '과')} 행만 (같은 행 안에서 두 열을 서로 비교)`, why: '두 항목이 모두 DB 열이라 ABAP 변수가 아닙니다. 그래서 @를 붙이지 않습니다.' };
     if ((m = p.match(new RegExp('^' + ID + '\\s+BETWEEN\\s+(.+?)\\s+AND\\s+(.+)$', 'i')))) return { v: `${colKo(m[1])} 값이 ${ann(m[2], env)} 이상, ${ann(m[3], env)} 이하인 행만 (양 끝 포함)` };
@@ -846,7 +1008,7 @@
     [...new Set((pre.match(/@([A-Za-z_][\w-]*)/g) || []).map(x => x.slice(1)).filter(x => !/^DATA\b/i.test(x)))].forEach(n => {
       const bound = env.bindings[n.toUpperCase()], decl = declOf(env.c.project.source, n.replace(/-.*/, ''));
       const kind = decl ? '프로젝트 코드: ' + decl : /^P_/i.test(n) ? '보통 선택 화면에서 사용자가 입력하는 값(PARAMETERS)' : /^S_/i.test(n) ? '보통 선택 화면에서 사용자가 고르는 범위(SELECT-OPTIONS)' : 'ABAP 프로그램의 변수';
-      notes.push(`@${n} — ${kind}${bound !== undefined ? ` · 가상 실행에서는 ${showVal(bound)}로 가정` : ''}`);
+      notes.push(`@${n} — ${kind}${bound !== undefined ? ` · 가상 실행 값: ${showVal(bound)}` : ''}`);
     });
     return { list, notes };
   }
@@ -870,18 +1032,35 @@
   }
   /* 프로젝트 코드의 @변수에 가상 값을 정해 줌: 첫 행과 겹치지 않게 골라 WHERE를 빼면 결과가 달라지도록 함 */
   function bindSource(sql, c) {
-    const flat = flatSql(sql), alias = {}, bindings = {};
+    const flat = flatSql(sql), alias = {};
     const fm = flat.match(/\bFROM\s+(\w+)(?:\s+AS\s+(\w+))?/i); if (fm) alias[(fm[2] || fm[1]).toUpperCase()] = fm[1].toUpperCase();
     const jr = /\bJOIN\s+(\w+)(?:\s+AS\s+(\w+))?/gi; let jm; while ((jm = jr.exec(flat))) alias[(jm[2] || jm[1]).toUpperCase()] = jm[1].toUpperCase();
-    const base = fm ? fm[1].toUpperCase() : c.table, re = /(?:(\w+)~)?([A-Z][A-Z0-9_]*)\s*(=|<>|<=|>=|<|>|IN)\s*@([A-Za-z_][\w-]*)/gi; let m;
-    while ((m = re.exec(flat))) {
-      const t = m[1] ? (alias[m[1].toUpperCase()] || base) : base, f = m[2].toUpperCase(), name = m[4].toUpperCase();
-      if (name in bindings) continue;
-      const vals = colVals(t, f); if (!vals.length) continue;
-      const v = kindOf(t, f) === 'num' ? quant(t, f, 0.5) : vals[Math.min(vals.length - 1, 1 + c.r.int(Math.max(1, vals.length - 1)))];
-      bindings[name] = m[3].toUpperCase() === 'IN' || /^S_/i.test(name) ? [v] : v;
+    const base = fm ? fm[1].toUpperCase() : c.table, re = /(?:(\w+)~)?([A-Z][A-Z0-9_]*)\s*(=|<>|<=|>=|<|>|IN)\s*@([A-Za-z_][\w-]*)/gi, preds = []; let m;
+    while ((m = re.exec(flat))) preds.push({ t: m[1] ? (alias[m[1].toUpperCase()] || base) : base, f: m[2].toUpperCase(), name: m[4].toUpperCase(), op: m[3].toUpperCase() });
+    /* 같은 테이블의 변수는 '한 행'에서 값을 뽑아 서로 맞게 하고, 첫 행이 아닌 행부터 시도해 조건을 빼면 결과가 달라지게 한다.
+       실제로 결과가 나오는 후보를 고른다. */
+    const make = rowOf => {
+      const b = {};
+      preds.forEach(q => {
+        if (q.name in b) return;
+        const rows = DB()[q.t] || []; if (!rows.length || !(q.f in rows[0])) return;
+        const row = rowOf(q.t, rows), v = row[q.f];
+        let val = v;
+        if (kindOf(q.t, q.f) === 'num' && typeof v === 'number') val = q.op === '>' ? v - 1 : q.op === '<' ? v + 1 : v;
+        b[q.name] = q.op === 'IN' || /^S_/i.test(q.name) ? [val] : val;
+      });
+      return b;
+    };
+    const baseRows = DB()[base] || [], n = Math.max(1, baseRows.length), start = n > 1 ? 1 + c.r.int(n - 1) : 0;
+    let fallback = null;
+    for (let k = 0; k < n; k++) {
+      const idx = (start + k) % n, b = make((t, rows) => (t === base ? rows[idx] || rows[0] : rows[(idx + 1) % rows.length]));
+      if (!fallback) fallback = b;
+      if (!window.openSqlRunner || !Object.keys(b).length) return b;
+      const res = window.openSqlRunner.run(sql.replace(/\.\s*$/, '') + '.', { data: DB(), project: c.project, bindings: b });
+      if (res.ok && res.rows.length) return b;
     }
-    return bindings;
+    return fallback || {};
   }
 
   function sourceProblem(c, mode, index, variant) {
@@ -900,21 +1079,369 @@
       const blanked = sql.replace(re, (m, a, b) => a + '____' + (b.match(/\s*$/) || [''])[0]) + '.';
       d = { topic, level, kind: '빈칸 채우기' };
       const ROLE = { 'WHERE': '어떤 행을 읽을지 정하는 조건 (변수·선택 범위와 열을 연결)', 'GROUP BY': '같은 값끼리 묶어 집계할 기준 열', 'HAVING': '묶은 뒤 집계 결과로 그룹을 거르는 조건', 'ORDER BY': '결과를 어떤 열 기준으로 정렬할지', 'INTO': '조회 결과를 받을 곳(내부 테이블 또는 구조/변수)과 그 형태' };
-      spec = { name: `프로젝트 코드 빈칸 채우기 ${index + 1} (${name})`, table, cols, snippet: blanked, bindings, brief: false,
+      spec = { story: sourceStory(c, purpose), name: `프로젝트 코드 빈칸 채우기 ${index + 1} (${name})`, table, cols, snippet: blanked, bindings, brief: false,
         reqList: [...(purpose ? [{ k: '목적', v: purpose }] : []), { k: '빈칸', v: `${name} 절 — ${ROLE[name] || '이 절의 내용'}`, why: '위 코드의 나머지 절(SELECT 열, FROM, 다른 조건)과 목적을 단서로 추론해 보세요.' }, { k: '제출 방법', v: '빈칸만이 아니라 SELECT 문 전체를 다시 작성해서 제출합니다.' }], req: (purpose ? `이 SELECT의 목적: “${esc(purpose)}”. ` : '') + `${name} 부분이 빈칸(____)입니다. 목적과 나머지 절을 단서로 빈칸을 복원해 SELECT 전체를 작성하세요.`, answer, checks, h1: '프로젝트 코드의 변수명과 조건을 떠올려 보세요. 빈칸은 ' + name + ' 절입니다.' };
     } else {
       const ty = /\bSINGLE\b/i.test(sql) ? 'SELECT SINGLE 연습' : /\bJOIN\b/i.test(sql) ? '프로젝트 JOIN 연습' : /\bGROUP\s+BY\b/i.test(sql) ? '프로젝트 그룹 집계 연습' : /\bORDER\s+BY\b/i.test(sql) ? '정렬과 행 수 제한 연습' : '프로젝트 조회 패턴 연습';
       d = { topic, level, kind: '프로젝트 코드' };
-      spec = { name: ty + ' ' + (index + 1) + (purpose ? ' · ' + purpose : ''), table, cols, bindings, purpose, req: (purpose ? `“${esc(purpose)}” — ` : `프로젝트 코드의 조회 패턴 ${index + 1}: `) + '아래 “이 문제에서 해야 할 일”을 모두 만족하는 SELECT 문 한 개를 작성하세요.', answer, checks, h1: '프로젝트 전체 코드에서 이 SELECT 패턴의 목적을 먼저 확인하세요.', h2: 'SELECT, FROM, WHERE·JOIN·GROUP BY 등의 절을 코드의 순서대로 작성하세요.' };
+      spec = { story: sourceStory(c, purpose), name: ty + ' ' + (index + 1) + (purpose ? ' · ' + purpose : ''), table, cols, bindings, purpose, req: (purpose ? `“${esc(purpose)}” — ` : `프로젝트 코드의 조회 패턴 ${index + 1}: `) + '아래 “이 문제에서 해야 할 일”을 모두 만족하는 SELECT 문 한 개를 작성하세요.', answer, checks, h1: '프로젝트 전체 코드에서 이 SELECT 패턴의 목적을 먼저 확인하세요.', h2: 'SELECT, FROM, WHERE·JOIN·GROUP BY 등의 절을 코드의 순서대로 작성하세요.' };
     }
     return finalize(c, spec, d, variant);
   }
+
+  /* ================= 내장 프로젝트 5종 + 비즈니스 케이스 =================
+   * 표준 테이블(SCARR/SPFLI/SFLIGHT/SBOOK)만 쓰는 가상 업무 프로그램이다. 사용자가 등록하지 않아도 항상 출제된다.
+   * 네이밍은 기본 프로젝트(ZABAP_F05_ZMM001)를 따른다:
+   *   프로그램 ZABAP_F##_Z모듈### · 선택 화면 P_(파라미터)/S_(선택 범위) · 전역 결과 GT_/GS_/GV_ · 별칭 UPPER_SNAKE · 테이블 별칭 한 글자
+   * 기초 수준은 위 소스의 SELECT와 공통 유형(조회·정렬·선언)으로 출제하고, 중급·고급은 아래 비즈니스 케이스(BIZ_CASES)로 넓힌다.
+   * 케이스 추가: BIZ_CASES[bizKey]에 { id, level, topic, tag, title, sit, why, sql, bind?, newOnly? } 한 개를 더하면 된다.
+   *   sit/why 안의 {변수명}은 그 문제의 가상 값으로 바뀐다. sql은 새 문법으로 쓰며 클래식 모드에서는 자동 변환된다.
+   */
+  const BUILTINS = [
+    {
+      id: 'builtin-sd101', name: 'ZABAP_F10_ZSD101', description: '운항 현황 조회 · 수익관리팀 (SFLIGHT, SCARR)', builtin: true, bizKey: 'sd101', persona: { dept: '수익관리팀', who: '김서연 대리' },
+      tables: ['SFLIGHT', 'SCARR'], primaryTable: 'SFLIGHT', fields: ['CARRID', 'CONNID', 'FLDATE', 'PRICE', 'CURRENCY', 'PLANETYPE', 'SEATSMAX', 'SEATSOCC'], resultVar: 'GT_FLIGHT', conditionVars: ['S_CARRID', 'S_CONNID', 'S_FLDATE'],
+      source: `REPORT ZABAP_F10_ZSD101.
+
+PARAMETERS     p_carr   TYPE s_carr_id.
+SELECT-OPTIONS s_carrid FOR sflight-carrid.
+SELECT-OPTIONS s_connid FOR sflight-connid.
+SELECT-OPTIONS s_fldate FOR sflight-fldate.
+DATA gt_flight TYPE STANDARD TABLE OF sflight.
+DATA gv_count  TYPE i.
+
+"운항 일정 목록: 선택 범위로 읽고 날짜순으로 정렬합니다.
+SELECT CARRID, CONNID, FLDATE, PRICE, CURRENCY, PLANETYPE, SEATSMAX, SEATSOCC
+  FROM SFLIGHT
+  WHERE CARRID IN @S_CARRID AND CONNID IN @S_CONNID AND FLDATE IN @S_FLDATE
+  ORDER BY CARRID, CONNID, FLDATE
+  INTO CORRESPONDING FIELDS OF TABLE @GT_FLIGHT
+  UP TO 200 ROWS.
+
+"입력한 항공사의 기본 정보 한 건
+SELECT SINGLE CARRID, CARRNAME, CURRCODE
+  FROM SCARR
+  WHERE CARRID = @P_CARR
+  INTO @DATA(GS_CARRIER).
+
+"좌석이 남아 있는 운항 일정만
+SELECT CARRID, CONNID, FLDATE, SEATSMAX, SEATSOCC
+  FROM SFLIGHT
+  WHERE CARRID IN @S_CARRID AND SEATSOCC < SEATSMAX
+  ORDER BY CARRID, CONNID, FLDATE
+  INTO TABLE @DATA(GT_OPEN).
+
+"조회 조건에 맞는 운항 일정 건수
+SELECT COUNT( * )
+  FROM SFLIGHT
+  WHERE CARRID IN @S_CARRID AND FLDATE IN @S_FLDATE
+  INTO @GV_COUNT.
+`
+    },
+    {
+      id: 'builtin-sd102', name: 'ZABAP_F11_ZSD102', description: '예약 관리 · 고객서비스팀 (SBOOK, SFLIGHT)', builtin: true, bizKey: 'sd102', persona: { dept: '고객서비스팀', who: '이도윤 사원' },
+      tables: ['SBOOK', 'SFLIGHT'], primaryTable: 'SBOOK', fields: ['CARRID', 'CONNID', 'FLDATE', 'BOOKID', 'CUSTOMID', 'CLASS', 'FORCURAM', 'FORCURKEY', 'CANCELLED', 'ORDER_DATE', 'PASSNAME'], resultVar: 'GT_BOOK', conditionVars: ['S_CARRID', 'S_FLDATE', 'P_CUSTOMID'],
+      source: `REPORT ZABAP_F11_ZSD102.
+
+PARAMETERS     p_customid TYPE s_customer.
+PARAMETERS     p_carr     TYPE s_carr_id.
+PARAMETERS     p_conn     TYPE s_conn_id.
+PARAMETERS     p_fldate   TYPE s_date.
+PARAMETERS     p_bookid   TYPE s_book_id.
+SELECT-OPTIONS s_carrid FOR sbook-carrid.
+SELECT-OPTIONS s_fldate FOR sbook-fldate.
+DATA gt_book  TYPE STANDARD TABLE OF sbook.
+DATA gv_count TYPE i.
+
+"고객 번호로 예약 목록 조회 (최근 예약 먼저)
+SELECT BOOKID, CARRID, CONNID, FLDATE, CLASS, FORCURAM, FORCURKEY, ORDER_DATE
+  FROM SBOOK
+  WHERE CUSTOMID = @P_CUSTOMID
+  ORDER BY ORDER_DATE DESCENDING, BOOKID
+  INTO CORRESPONDING FIELDS OF TABLE @GT_BOOK
+  UP TO 50 ROWS.
+
+"취소된 예약만 조회
+SELECT BOOKID, CARRID, CONNID, FLDATE, PASSNAME, FORCURAM
+  FROM SBOOK
+  WHERE CARRID IN @S_CARRID AND CANCELLED = 'X'
+  ORDER BY CARRID, FLDATE, BOOKID
+  INTO TABLE @DATA(GT_CANCEL).
+
+"예약 키로 예약 한 건 조회
+SELECT SINGLE BOOKID, PASSNAME, CLASS, FORCURAM, FORCURKEY
+  FROM SBOOK
+  WHERE CARRID = @P_CARR AND CONNID = @P_CONN AND FLDATE = @P_FLDATE AND BOOKID = @P_BOOKID
+  INTO @DATA(GS_BOOK).
+
+"좌석 등급별 유효 예약 건수 확인
+SELECT COUNT( * )
+  FROM SBOOK
+  WHERE CARRID IN @S_CARRID AND CANCELLED = ' '
+  INTO @GV_COUNT.
+`
+    },
+    {
+      id: 'builtin-fi103', name: 'ZABAP_F12_ZFI103', description: '매출·정산 집계 · 재무팀 (SBOOK, SCARR)', builtin: true, bizKey: 'fi103', persona: { dept: '재무팀', who: '한지우 과장' },
+      tables: ['SBOOK', 'SCARR'], primaryTable: 'SBOOK', fields: ['CARRID', 'CONNID', 'BOOKID', 'FORCURAM', 'FORCURKEY', 'LOCCURAM', 'LOCCURKEY', 'INVOICE', 'CANCELLED', 'ORDER_DATE'], resultVar: 'GT_REVENUE', conditionVars: ['S_CARRID', 'S_ORDER_DATE'],
+      source: `REPORT ZABAP_F12_ZFI103.
+
+PARAMETERS     p_carr TYPE s_carr_id.
+PARAMETERS     p_from TYPE d.
+PARAMETERS     p_to   TYPE d.
+SELECT-OPTIONS s_carrid     FOR sbook-carrid.
+SELECT-OPTIONS s_order_date FOR sbook-order_date.
+DATA gt_revenue  TYPE STANDARD TABLE OF sbook.
+DATA gv_unbilled TYPE i.
+DATA gv_total    TYPE p LENGTH 15 DECIMALS 2.
+
+"정산 대상 예약: 취소되지 않은 예약을 항공사·예약일 순으로 조회합니다.
+SELECT CARRID, BOOKID, FORCURAM, FORCURKEY, ORDER_DATE
+  FROM SBOOK
+  WHERE CARRID IN @S_CARRID AND ORDER_DATE IN @S_ORDER_DATE AND CANCELLED = ' '
+  ORDER BY CARRID, ORDER_DATE
+  INTO CORRESPONDING FIELDS OF TABLE @GT_REVENUE.
+
+"정산 항공사 기본 정보 한 건
+SELECT SINGLE CARRID, CARRNAME, CURRCODE
+  FROM SCARR
+  WHERE CARRID = @P_CARR
+  INTO @DATA(GS_CARRIER).
+
+"청구서가 아직 발행되지 않은 유효 예약 건수
+SELECT COUNT( * )
+  FROM SBOOK
+  WHERE CARRID IN @S_CARRID AND INVOICE = ' ' AND CANCELLED = ' '
+  INTO @GV_UNBILLED.
+
+"유효 예약의 외화 금액 합계
+SELECT SUM( FORCURAM )
+  FROM SBOOK
+  WHERE CARRID IN @S_CARRID AND CANCELLED = ' '
+  INTO @GV_TOTAL.
+`
+    },
+    {
+      id: 'builtin-pp104', name: 'ZABAP_F13_ZPP104', description: '노선 분석 · 노선기획팀 (SPFLI, SFLIGHT, SCARR)', builtin: true, bizKey: 'pp104', persona: { dept: '노선기획팀', who: '최유나 대리' },
+      tables: ['SPFLI', 'SFLIGHT', 'SCARR'], primaryTable: 'SPFLI', fields: ['CARRID', 'CONNID', 'CITYFROM', 'CITYTO', 'COUNTRYFR', 'COUNTRYTO', 'DISTANCE', 'DISTID', 'FLTIME'], resultVar: 'GT_ROUTE', conditionVars: ['S_CARRID', 'P_CITYFROM'],
+      source: `REPORT ZABAP_F13_ZPP104.
+
+PARAMETERS     p_cityfrom TYPE s_from_cit.
+PARAMETERS     p_carr     TYPE s_carr_id.
+PARAMETERS     p_conn     TYPE s_conn_id.
+SELECT-OPTIONS s_carrid FOR spfli-carrid.
+DATA gt_route TYPE STANDARD TABLE OF spfli.
+DATA gv_dist  TYPE i.
+
+"출발 도시 기준 노선 목록 (먼 노선부터)
+SELECT CARRID, CONNID, CITYFROM, CITYTO, DISTANCE, DISTID
+  FROM SPFLI
+  WHERE CITYFROM = @P_CITYFROM
+  ORDER BY DISTANCE DESCENDING
+  INTO CORRESPONDING FIELDS OF TABLE @GT_ROUTE.
+
+"노선 키로 한 건 조회
+SELECT SINGLE CARRID, CONNID, CITYFROM, CITYTO, FLTIME
+  FROM SPFLI
+  WHERE CARRID = @P_CARR AND CONNID = @P_CONN
+  INTO @DATA(GS_ROUTE).
+
+"전세기 노선만
+SELECT CARRID, CONNID, CITYFROM, CITYTO
+  FROM SPFLI
+  WHERE FLTYPE = 'X'
+  ORDER BY CARRID, CONNID
+  INTO TABLE @DATA(GT_CHARTER).
+
+"선택한 항공사의 가장 긴 노선 거리
+SELECT MAX( DISTANCE )
+  FROM SPFLI
+  WHERE CARRID IN @S_CARRID
+  INTO @GV_DIST.
+`
+    },
+    {
+      id: 'builtin-bc105', name: 'ZABAP_F14_ZBC105', description: '마스터 데이터 점검 배치 · 시스템운영팀 (SCARR, SPFLI, SFLIGHT, SBOOK)', builtin: true, bizKey: 'bc105', persona: { dept: '시스템운영팀', who: '정민재 대리' },
+      tables: ['SCARR', 'SPFLI', 'SFLIGHT', 'SBOOK'], primaryTable: 'SCARR', fields: ['CARRID', 'CARRNAME', 'CURRCODE', 'URL'], resultVar: 'GT_CARRIER', conditionVars: ['S_CARRID'],
+      source: `REPORT ZABAP_F14_ZBC105.
+
+PARAMETERS     p_carr   TYPE s_carr_id.
+SELECT-OPTIONS s_carrid FOR scarr-carrid.
+DATA gt_carrier TYPE STANDARD TABLE OF scarr.
+DATA gv_orphan  TYPE i.
+
+"점검 대상 항공사 목록
+SELECT CARRID, CARRNAME, CURRCODE, URL
+  FROM SCARR
+  WHERE CARRID IN @S_CARRID
+  ORDER BY CARRID
+  INTO CORRESPONDING FIELDS OF TABLE @GT_CARRIER.
+
+"통화 코드 종류 확인
+SELECT DISTINCT CURRCODE
+  FROM SCARR
+  ORDER BY CURRCODE
+  INTO TABLE @DATA(GT_CURRENCY).
+
+"항공사별 노선 수
+SELECT CARRID, COUNT( * ) AS ROUTE_COUNT
+  FROM SPFLI
+  GROUP BY CARRID
+  ORDER BY CARRID
+  INTO TABLE @DATA(GT_ROUTECNT).
+
+"점검 항공사 한 건 확인
+SELECT SINGLE CARRID, CARRNAME, URL
+  FROM SCARR
+  WHERE CARRID = @P_CARR
+  INTO @DATA(GS_CARRIER).
+`
+    }
+  ];
+
+  const pickN = (c, t, f, n) => { const v = [...colVals(t, f)]; for (let i = v.length - 1; i > 0; i--) { const j = c.r.int(i + 1); [v[i], v[j]] = [v[j], v[i]]; } return v.slice(0, n).sort(); };
+  const medianOf = (rows, key) => { const v = rows.map(r => Number(r[key])).filter(Number.isFinite).sort((a, b) => a - b); return v.length ? v[Math.floor((v.length - 1) / 2)] : 0; };
+
+  const BIZ_CASES = {
+    sd101: [
+      { id: 'avgprice', level: '중급', topic: T.agg, tag: '운임 분석', title: '항공사별 평균 운임', sit: '운임 정책 회의에서 {S_CARRID}의 항공사별 평균 운임을 비교하려고 해요. 운항 건수가 많아서 엑셀로는 한참 걸려요.', why: '평균은 DB가 가장 빠르게 계산해요. 항공사별로 묶어야 비교표가 만들어져요.',
+        bind: (c, x) => ({ S_CARRID: x.pickN('SFLIGHT', 'CARRID', 3) }),
+        sql: `SELECT CARRID, AVG( PRICE ) AS AVG_PRICE\n  FROM SFLIGHT\n  WHERE CARRID IN @S_CARRID\n  GROUP BY CARRID\n  ORDER BY CARRID\n  INTO TABLE @DATA(GT_AVGPRICE).` },
+      { id: 'tight', level: '중급', topic: T.syn, tag: '좌석 운영', title: '잔여 좌석이 적은 운항 일정 TOP 5', newOnly: true, sit: '{S_CARRID} 항공편 중 아직 좌석이 남아 있지만 거의 다 찬 운항편 5개를 먼저 챙기려고 해요. 남은 좌석 수가 적은 순서로 보고 싶어요.', why: '잔여 좌석이 적은 일정부터 추가 판촉이나 증편을 검토하면 효과가 커요.',
+        bind: (c, x) => ({ S_CARRID: x.pickN('SFLIGHT', 'CARRID', 3) }),
+        sql: `SELECT CARRID, CONNID, FLDATE, SEATSMAX - SEATSOCC AS SEATS_FREE\n  FROM SFLIGHT\n  WHERE CARRID IN @S_CARRID AND SEATSOCC < SEATSMAX\n  ORDER BY SEATS_FREE ASCENDING, CARRID, CONNID, FLDATE\n  INTO TABLE @DATA(GT_TIGHT)\n  UP TO 5 ROWS.` },
+      { id: 'pricerange', level: '중급', topic: T.agg, tag: '운임 분석', title: '통화별 최고·최저 운임', sit: '통화별로 최고·최저 운임을 알아야 환율 영향을 점검할 수 있어요. 대상은 {S_CARRID} 항공편이에요.', why: '통화가 다른 운임을 한 숫자로 섞으면 의미가 없어서, 통화별로 묶어서 봐야 해요.',
+        bind: (c, x) => ({ S_CARRID: x.pickN('SFLIGHT', 'CARRID', 4) }),
+        sql: `SELECT CURRENCY, MAX( PRICE ) AS MAX_PRICE, MIN( PRICE ) AS MIN_PRICE\n  FROM SFLIGHT\n  WHERE CARRID IN @S_CARRID\n  GROUP BY CURRENCY\n  ORDER BY CURRENCY\n  INTO TABLE @DATA(GT_PRICERANGE).` },
+      { id: 'occupancy', level: '고급', topic: T.join, tag: '실적 분석', title: '항공사 이름과 점유 좌석 합계 순위', newOnly: true, sit: '{S_FLDATE} 운항분에서 점유 좌석 합계가 {GV_MIN_OCC} 이상인 항공사만, 이름과 함께 실적이 큰 순서로 보고하려고 해요. 항공사 이름은 마스터 테이블에 있어서 연결이 필요해요.', why: '이름은 항공사 마스터에, 점유 좌석은 운항 일정에 있어서 두 테이블을 연결하고, 집계 결과로 기준 미만을 걸러야 해요.',
+        bind: (c, x) => { const b = { S_FLDATE: x.pickN('SFLIGHT', 'FLDATE', 6) }; const rows = x.run('SELECT C~CARRNAME, SUM( F~SEATSOCC ) AS S FROM SCARR AS C INNER JOIN SFLIGHT AS F ON F~CARRID = C~CARRID WHERE F~FLDATE IN @S_FLDATE GROUP BY C~CARRNAME INTO TABLE @T.', b); b.GV_MIN_OCC = medianOf(rows, 'S'); return b; },
+        sql: `SELECT C~CARRNAME, COUNT( * ) AS FLIGHT_COUNT, SUM( F~SEATSOCC ) AS TOTAL_OCCUPIED\n  FROM SCARR AS C\n  INNER JOIN SFLIGHT AS F ON F~CARRID = C~CARRID\n  WHERE F~FLDATE IN @S_FLDATE\n  GROUP BY C~CARRNAME\n  HAVING SUM( F~SEATSOCC ) >= @GV_MIN_OCC\n  ORDER BY TOTAL_OCCUPIED DESCENDING\n  INTO TABLE @DATA(GT_OCCUPANCY).` },
+      { id: 'fullcarr', level: '고급', topic: T.join, tag: '만석 운항 점검', title: '만석 운항편이 있는 항공사', sit: '한 번이라도 만석이 된 운항편을 가진 항공사를 알고 싶어요. 증편 협의를 시작할 후보예요. 운항 일정을 모두 가져오지 말고 항공사 목록만요.', why: '‘있는지 없는지’만 확인하면 되는 조건은 존재 여부를 따지는 방식이 가장 빠르고 안전해요.',
+        sql: `SELECT C~CARRID, C~CARRNAME\n  FROM SCARR AS C\n  WHERE EXISTS ( SELECT F~CARRID\n    FROM SFLIGHT AS F\n    WHERE F~CARRID = C~CARRID AND F~SEATSOCC = F~SEATSMAX )\n  ORDER BY C~CARRID\n  INTO TABLE @DATA(GT_FULLCARR).` },
+      { id: 'premium', level: '고급', topic: T.join, tag: '이상치 점검', title: '평균보다 비싼 운항 일정', sit: '{S_CARRID} 항공편 중 전체 평균 운임보다 비싼 운항 일정을 비싼 순서로 점검하려고 해요. 평균은 그때그때 바뀌니까 숫자를 고정하지 말아 주세요.', why: '평균 같은 기준값을 SQL 안에서 계산하면 데이터가 바뀌어도 코드를 고칠 필요가 없어요.',
+        bind: (c, x) => ({ S_CARRID: x.pickN('SFLIGHT', 'CARRID', 4) }),
+        sql: `SELECT F~CARRID, F~CONNID, F~FLDATE, F~PRICE\n  FROM SFLIGHT AS F\n  WHERE F~CARRID IN @S_CARRID AND F~PRICE > ( SELECT AVG( PRICE ) FROM SFLIGHT )\n  ORDER BY F~PRICE DESCENDING, F~CARRID, F~CONNID, F~FLDATE\n  INTO TABLE @DATA(GT_PREMIUM).` }
+    ],
+    sd102: [
+      { id: 'classcount', level: '중급', topic: T.agg, tag: '예약 현황', title: '좌석 등급별 유효 예약 건수', sit: '{S_CARRID} 예약 현황을 좌석 등급별로 보고 싶어요. 취소된 예약은 빼고 세어야 실제 좌석 판매가 맞아요.', why: '취소된 예약은 좌석을 반환한 것이라 판매 건수에서 제외해야 해요.',
+        bind: (c, x) => ({ S_CARRID: x.pickN('SBOOK', 'CARRID', 3) }),
+        sql: `SELECT CLASS, COUNT( * ) AS BOOK_COUNT\n  FROM SBOOK\n  WHERE CARRID IN @S_CARRID AND CANCELLED = ' '\n  GROUP BY CLASS\n  ORDER BY CLASS\n  INTO TABLE @DATA(GT_CLASS).` },
+      { id: 'recent', level: '중급', topic: T.basic, tag: '고객 응대', title: '고객의 최근 유효 예약 3건', sit: '고객(번호 {P_CUSTOMID})이 ‘최근에 예약한 3건만 알려 달라’고 전화했어요. 취소한 예약은 빼 주세요.', why: '최신순 정렬과 건수 제한을 같이 쓰면 필요한 만큼만 빠르게 읽어요.',
+        bind: (c, x) => ({ P_CUSTOMID: x.pickN('SBOOK', 'CUSTOMID', 1)[0] }),
+        sql: `SELECT BOOKID, CARRID, CONNID, FLDATE, ORDER_DATE\n  FROM SBOOK\n  WHERE CUSTOMID = @P_CUSTOMID AND CANCELLED = ' '\n  ORDER BY ORDER_DATE DESCENDING, BOOKID\n  INTO TABLE @DATA(GT_RECENT)\n  UP TO 3 ROWS.` },
+      { id: 'cancelsum', level: '중급', topic: T.agg, tag: '취소 관리', title: '항공사별 취소 건수', sit: '항공사별 취소 건수를 정리해 달라는 요청이 왔어요. 취소가 있는 항공사만 나오면 돼요.', why: '묶어서 세면 어느 항공사에 취소가 몰리는지 한눈에 볼 수 있어요.',
+        sql: `SELECT CARRID, COUNT( * ) AS CANCEL_COUNT\n  FROM SBOOK\n  WHERE CANCELLED = 'X'\n  GROUP BY CARRID\n  ORDER BY CARRID\n  INTO TABLE @DATA(GT_CANCELSUM).` },
+      { id: 'itinerary', level: '고급', topic: T.join, tag: '고객 응대', title: '고객 여정표 (예약 + 운항 정보)', sit: '고객(번호 {P_CUSTOMID})의 여정표(예약 번호, 탑승자, 출발 날짜, 운임)를 만들어야 해요. 예약에는 날짜·운임이 없고 운항 정보에만 있어서 연결해야 해요. 취소된 예약은 빼요.', why: '예약과 운항 일정은 항공사·편명·날짜 세 가지가 모두 같아야 같은 항공편이에요. 키를 하나라도 빠뜨리면 다른 날짜의 운임이 붙어요.',
+        bind: (c, x) => ({ P_CUSTOMID: x.pickN('SBOOK', 'CUSTOMID', 1)[0] }),
+        sql: `SELECT B~BOOKID, B~PASSNAME, F~FLDATE, F~PRICE\n  FROM SBOOK AS B\n  INNER JOIN SFLIGHT AS F ON F~CARRID = B~CARRID AND F~CONNID = B~CONNID AND F~FLDATE = B~FLDATE\n  WHERE B~CUSTOMID = @P_CUSTOMID AND B~CANCELLED = ' '\n  ORDER BY F~FLDATE, B~BOOKID\n  INTO TABLE @DATA(GT_ITINERARY).` },
+      { id: 'emptyflights', level: '고급', topic: T.join, tag: '프로모션', title: '예약이 하나도 없는 운항편', sit: '{S_CARRID} 운항편 중 예약이 하나도 없는 항공편을 찾아 프로모션 문자를 보내려고 해요.', why: '‘없는 것’을 찾을 때는 존재 여부를 따지는 방식이 가장 안전해요.',
+        bind: (c, x) => ({ S_CARRID: x.pickN('SFLIGHT', 'CARRID', 5) }),
+        sql: `SELECT F~CARRID, F~CONNID, F~FLDATE\n  FROM SFLIGHT AS F\n  WHERE F~CARRID IN @S_CARRID\n    AND NOT EXISTS ( SELECT B~BOOKID\n      FROM SBOOK AS B\n      WHERE B~CARRID = F~CARRID AND B~CONNID = F~CONNID AND B~FLDATE = F~FLDATE )\n  ORDER BY F~CARRID, F~CONNID, F~FLDATE\n  INTO TABLE @DATA(GT_EMPTY).` },
+      { id: 'allcancelled', level: '고급', topic: T.join, tag: '운항 점검', title: '예약이 전부 취소된 운항편', sit: '예약이 들어왔는데 전부 취소돼서 사실상 비어 있는 운항편을 찾아 주세요. 한 건도 예약되지 않은 운항편은 제외해요. 결항 여부를 검토할 거예요.', why: '‘예약이 있다’와 ‘취소되지 않은 예약은 없다’를 동시에 만족해야 해요. 존재 여부 조건을 두 번 써야 해요.',
+        sql: `SELECT F~CARRID, F~CONNID, F~FLDATE\n  FROM SFLIGHT AS F\n  WHERE EXISTS ( SELECT B~BOOKID\n      FROM SBOOK AS B\n      WHERE B~CARRID = F~CARRID AND B~CONNID = F~CONNID AND B~FLDATE = F~FLDATE )\n    AND NOT EXISTS ( SELECT B2~BOOKID\n      FROM SBOOK AS B2\n      WHERE B2~CARRID = F~CARRID AND B2~CONNID = F~CONNID AND B2~FLDATE = F~FLDATE\n        AND B2~CANCELLED = ' ' )\n  ORDER BY F~CARRID, F~CONNID, F~FLDATE\n  INTO TABLE @DATA(GT_ALLCANCEL).` }
+    ],
+    fi103: [
+      { id: 'revcarrier', level: '중급', topic: T.agg, tag: '정산', title: '항공사·통화별 예약 금액 합계', sit: '{S_CARRID} 항공사별·통화별 예약 금액 합계가 필요해요. 월 정산 자료예요. 취소된 예약은 정산에서 빼요.', why: '통화가 다르면 합계를 섞을 수 없어서 항공사와 통화를 함께 묶어요.',
+        bind: (c, x) => ({ S_CARRID: x.pickN('SBOOK', 'CARRID', 4) }),
+        sql: `SELECT CARRID, FORCURKEY, SUM( FORCURAM ) AS TOTAL_AMOUNT\n  FROM SBOOK\n  WHERE CARRID IN @S_CARRID AND CANCELLED = ' '\n  GROUP BY CARRID, FORCURKEY\n  ORDER BY CARRID, FORCURKEY\n  INTO TABLE @DATA(GT_SUMMARY).` },
+      { id: 'unbilled', level: '중급', topic: T.cond, tag: '청구', title: '청구서가 발행되지 않은 유효 예약', sit: '아직 청구서를 발행하지 않은 유효 예약 목록이 필요해요. 대상은 {S_CARRID} 항공사예요. 오래된 예약부터 청구할 거예요.', why: '취소되지 않았는데 청구서가 없는 예약이 매출 누락의 대표적인 원인이에요.',
+        bind: (c, x) => ({ S_CARRID: x.pickN('SBOOK', 'CARRID', 5) }),
+        sql: `SELECT BOOKID, CARRID, ORDER_DATE, FORCURAM\n  FROM SBOOK\n  WHERE CARRID IN @S_CARRID AND INVOICE = ' ' AND CANCELLED = ' '\n  ORDER BY ORDER_DATE, BOOKID\n  INTO TABLE @DATA(GT_UNBILLED).` },
+      { id: 'period', level: '중급', topic: T.agg, tag: '기간 정산', title: '기간별 예약 건수와 현지 통화 금액', sit: '{P_FROM}부터 {P_TO}까지 예약한 건을 항공사별로 건수와 현지 통화 금액 합계로 정리해야 해요.', why: '기간 조건을 먼저 걸고 묶으면 필요한 달의 숫자만 나와요.',
+        bind: (c, x) => ({ P_FROM: x.quantStr('SBOOK', 'ORDER_DATE', 0.15), P_TO: x.quantStr('SBOOK', 'ORDER_DATE', 0.85) }),
+        sql: `SELECT CARRID, COUNT( * ) AS BOOK_COUNT, SUM( LOCCURAM ) AS LOCAL_AMOUNT\n  FROM SBOOK\n  WHERE ORDER_DATE BETWEEN @P_FROM AND @P_TO AND CANCELLED = ' '\n  GROUP BY CARRID\n  ORDER BY CARRID\n  INTO TABLE @DATA(GT_PERIOD).` },
+      { id: 'topcarr', level: '고급', topic: T.join, tag: '매출 순위', title: '매출 상위 항공사 (이름 포함)', newOnly: true, sit: '취소를 뺀 예약 금액 합계가 {GV_MIN_AMOUNT} 이상인 항공사를 이름과 함께 큰 순서로 보고해야 해요. 이사회 자료예요.', why: '이름은 항공사 마스터에 있고 금액은 예약에 있어서 연결하고, 집계한 합계로 기준 미만을 걸러야 해요.',
+        bind: (c, x) => { const rows = x.run("SELECT C~CARRNAME, SUM( B~FORCURAM ) AS S FROM SBOOK AS B INNER JOIN SCARR AS C ON C~CARRID = B~CARRID WHERE B~CANCELLED = ' ' GROUP BY C~CARRNAME INTO TABLE @T.", {}); return { GV_MIN_AMOUNT: medianOf(rows, 'S') }; },
+        sql: `SELECT C~CARRNAME, SUM( B~FORCURAM ) AS TOTAL_AMOUNT\n  FROM SBOOK AS B\n  INNER JOIN SCARR AS C ON C~CARRID = B~CARRID\n  WHERE B~CANCELLED = ' '\n  GROUP BY C~CARRNAME\n  HAVING SUM( B~FORCURAM ) >= @GV_MIN_AMOUNT\n  ORDER BY TOTAL_AMOUNT DESCENDING\n  INTO TABLE @DATA(GT_TOPCARR).` },
+      { id: 'fxmismatch', level: '고급', topic: T.cond, tag: '환율 점검', title: '예약 통화와 현지 통화가 다른 예약', sit: '예약 때 쓴 통화와 현지 정산 통화가 다른 예약만 따로 뽑아 환율 적용을 검증하려고 해요. 취소된 예약은 제외예요.', why: '같은 행 안의 두 열을 서로 비교하면 환율 적용 대상만 바로 걸러져요.',
+        sql: `SELECT BOOKID, CARRID, FORCURAM, FORCURKEY, LOCCURAM, LOCCURKEY\n  FROM SBOOK\n  WHERE FORCURKEY <> LOCCURKEY AND CANCELLED = ' '\n  ORDER BY BOOKID\n  INTO TABLE @DATA(GT_FX).` },
+      { id: 'large', level: '고급', topic: T.join, tag: '이상 거래', title: '평균보다 큰 예약 금액', sit: '유효 예약의 평균 금액보다 큰 예약만 큰 금액부터 점검하려고 해요. 평균은 항상 최신 데이터로 계산돼야 해요.', why: '기준값을 SQL 안에서 계산하면 데이터가 늘어도 코드를 고칠 필요가 없어요.',
+        sql: `SELECT BOOKID, CARRID, FORCURAM\n  FROM SBOOK\n  WHERE CANCELLED = ' ' AND FORCURAM > ( SELECT AVG( FORCURAM ) FROM SBOOK WHERE CANCELLED = ' ' )\n  ORDER BY FORCURAM DESCENDING, BOOKID\n  INTO TABLE @DATA(GT_LARGE).` }
+    ],
+    pp104: [
+      { id: 'countryroutes', level: '중급', topic: T.agg, tag: '노선 구성', title: '출발·도착 국가 조합별 노선 수', sit: '출발 국가와 도착 국가 조합별로 노선이 몇 개씩인지 알고 싶어요. 노선 포트폴리오 검토 자료예요.', why: '두 기준으로 묶으면 국가 간 연결 현황이 교차표로 나와요.',
+        sql: `SELECT COUNTRYFR, COUNTRYTO, COUNT( * ) AS ROUTE_COUNT\n  FROM SPFLI\n  GROUP BY COUNTRYFR, COUNTRYTO\n  ORDER BY COUNTRYFR, COUNTRYTO\n  INTO TABLE @DATA(GT_COUNTRY).` },
+      { id: 'longhaul', level: '중급', topic: T.cond, tag: '장거리 분석', title: '킬로미터 노선 중 장거리 노선', sit: '킬로미터 단위로 등록된 노선 중 거리가 {GV_MIN_DIST} 이상인 장거리 노선을 먼 순서로 보고 싶어요.', why: '거리 단위가 마일과 킬로미터로 섞여 있어서, 단위부터 맞춰 걸러야 숫자를 비교할 수 있어요.',
+        bind: (c, x) => ({ GV_MIN_DIST: x.quant('SPFLI', 'DISTANCE', 0.5) }),
+        sql: `SELECT CARRID, CONNID, CITYFROM, CITYTO, DISTANCE\n  FROM SPFLI\n  WHERE DISTID = 'KM' AND DISTANCE >= @GV_MIN_DIST\n  ORDER BY DISTANCE DESCENDING, CARRID, CONNID\n  INTO TABLE @DATA(GT_LONG).` },
+      { id: 'carrierroutes', level: '중급', topic: T.agg, tag: '항공사 비교', title: '항공사별 노선 수와 총 거리', sit: '{S_CARRID}의 노선 수와 총 거리(킬로미터 기준)를 항공사별로 비교하려고 해요.', why: '항공사별로 묶어 건수와 합계를 한 번에 구하면 비교표가 바로 나와요.',
+        bind: (c, x) => ({ S_CARRID: ['JL', 'LH', 'SQ'].filter(k => colVals('SPFLI', 'CARRID').includes(k)).slice(0, 3) }),
+        sql: `SELECT CARRID, COUNT( * ) AS ROUTE_COUNT, SUM( DISTANCE ) AS TOTAL_DISTANCE\n  FROM SPFLI\n  WHERE CARRID IN @S_CARRID AND DISTID = 'KM'\n  GROUP BY CARRID\n  ORDER BY CARRID\n  INTO TABLE @DATA(GT_CARRSUM).` },
+      { id: 'flightcount', level: '고급', topic: T.join, tag: '운영 점검', title: '노선별 운항 일정 수 (0건 포함)', sit: '모든 노선에 대해 날짜별 운항 일정이 몇 건 열려 있는지 세어 주세요. 일정이 하나도 없는 노선도 0으로 보여야 해요.', why: '운항 일정이 없는 노선이 목록에서 사라지면 판매 개시 누락을 놓쳐요. 오른쪽 테이블의 열을 세야 0이 나와요.',
+        sql: `SELECT P~CARRID, P~CONNID, P~CITYFROM, P~CITYTO, COUNT( F~FLDATE ) AS FLIGHT_COUNT\n  FROM SPFLI AS P\n  LEFT OUTER JOIN SFLIGHT AS F ON F~CARRID = P~CARRID AND F~CONNID = P~CONNID\n  GROUP BY P~CARRID, P~CONNID, P~CITYFROM, P~CITYTO\n  ORDER BY P~CARRID, P~CONNID\n  INTO TABLE @DATA(GT_ROUTECOUNT).` },
+      { id: 'noflight', level: '고급', topic: T.join, tag: '판매 누락 점검', title: '운항 일정이 열리지 않은 노선', sit: '노선은 등록했는데 운항 일정이 아직 하나도 열리지 않은 노선만 찾아 주세요. 고객이 검색해도 안 나오는 노선이에요.', why: '‘없는 것’을 찾을 때는 존재 여부를 따지는 방식이 가장 안전해요.',
+        sql: `SELECT P~CARRID, P~CONNID, P~CITYFROM, P~CITYTO\n  FROM SPFLI AS P\n  WHERE NOT EXISTS ( SELECT F~CARRID\n    FROM SFLIGHT AS F\n    WHERE F~CARRID = P~CARRID AND F~CONNID = P~CONNID )\n  ORDER BY P~CARRID, P~CONNID\n  INTO TABLE @DATA(GT_NOFLIGHT).` },
+      { id: 'far', level: '고급', topic: T.join, tag: '노선 개편', title: '평균보다 먼 노선', sit: '킬로미터 노선의 평균 거리보다 먼 노선만 먼 순서로 보려고 해요. 개편 우선순위를 정할 거예요.', why: '평균을 SQL 안에서 계산하면 노선이 추가돼도 기준이 자동으로 따라와요.',
+        sql: `SELECT P~CARRID, P~CONNID, P~CITYFROM, P~CITYTO, P~DISTANCE\n  FROM SPFLI AS P\n  WHERE P~DISTID = 'KM' AND P~DISTANCE > ( SELECT AVG( DISTANCE ) FROM SPFLI WHERE DISTID = 'KM' )\n  ORDER BY P~DISTANCE DESCENDING, P~CARRID, P~CONNID\n  INTO TABLE @DATA(GT_FAR).` }
+    ],
+    bc105: [
+      { id: 'bigcarr', level: '중급', topic: T.agg, tag: '데이터 점검', title: '노선이 많은 항공사만 점검', sit: '노선이 {GV_MIN_ROUTES}개 이상인 항공사만 점검 대상으로 삼으려고 해요. 대상은 {S_CARRID}예요.', why: '묶어서 센 결과로 대상을 줄일 때는 묶은 뒤에 거르는 조건을 써요.',
+        bind: (c, x) => ({ S_CARRID: x.pickN('SPFLI', 'CARRID', 4), GV_MIN_ROUTES: 2 }),
+        sql: `SELECT CARRID, COUNT( * ) AS ROUTE_COUNT\n  FROM SPFLI\n  WHERE CARRID IN @S_CARRID\n  GROUP BY CARRID\n  HAVING COUNT( * ) >= @GV_MIN_ROUTES\n  ORDER BY CARRID\n  INTO TABLE @DATA(GT_BIGCARR).` },
+      { id: 'currgroup', level: '중급', topic: T.agg, tag: '마스터 점검', title: '통화 코드별 항공사 수', sit: '항공사 마스터의 통화 코드별 항공사 수를 확인하고 싶어요. 오타로 등록된 통화가 있는지 보려고요.', why: '값의 종류와 개수를 함께 보면 오입력을 쉽게 찾을 수 있어요.',
+        sql: `SELECT CURRCODE, COUNT( * ) AS CARRIER_COUNT\n  FROM SCARR\n  GROUP BY CURRCODE\n  ORDER BY CURRCODE\n  INTO TABLE @DATA(GT_CURRCNT).` },
+      { id: 'charter', level: '중급', topic: T.cond, tag: '노선 점검', title: '전세기 표시가 붙은 노선', sit: '전세기 표시가 붙은 노선만 따로 뽑아 달라는 요청이에요. 정기 노선과 섞이면 정산이 틀어져요.', why: "플래그 필드는 설정됨('X') 여부로 구분해요.",
+        sql: `SELECT CARRID, CONNID, CITYFROM, CITYTO\n  FROM SPFLI\n  WHERE FLTYPE = 'X'\n  ORDER BY CARRID, CONNID\n  INTO TABLE @DATA(GT_CHARTER).` },
+      { id: 'orphancarrier', level: '고급', topic: T.join, tag: '누락 점검', title: '노선이 없는 항공사', sit: '제휴 항공사 마스터는 있는데 노선이 하나도 없는 항공사를 찾는 야간 점검이에요. 계약 정리 대상이 돼요.', why: '노선이 없는 항공사를 찾으려면 모든 항공사를 남긴 채 노선 쪽 키가 비어 있는 행만 골라요.',
+        sql: `SELECT C~CARRID, C~CARRNAME\n  FROM SCARR AS C\n  LEFT OUTER JOIN SPFLI AS P ON P~CARRID = C~CARRID\n  WHERE P~CARRID IS NULL\n  ORDER BY C~CARRID\n  INTO TABLE @DATA(GT_ORPHAN).` },
+      { id: 'coverage', level: '고급', topic: T.join, tag: '운항 커버리지', title: '항공사별 운항 일정 수 (0건 포함)', sit: '모든 항공사의 운항 일정 수를 이름과 함께 보여 주세요. 일정이 없는 항공사는 0으로 보여야 점검 보고서가 맞아요.', why: '일정이 없는 항공사가 사라지지 않도록 왼쪽 행을 모두 남기고, 오른쪽 열을 세야 0이 나와요.',
+        sql: `SELECT C~CARRID, C~CARRNAME, COUNT( F~CONNID ) AS FLIGHT_COUNT\n  FROM SCARR AS C\n  LEFT OUTER JOIN SFLIGHT AS F ON F~CARRID = C~CARRID\n  GROUP BY C~CARRID, C~CARRNAME\n  ORDER BY C~CARRID\n  INTO TABLE @DATA(GT_COVERAGE).` },
+      { id: 'cancelcarr', level: '고급', topic: T.join, tag: '취소 분석', title: '취소 예약이 있는 항공사', sit: '취소된 예약이 한 건이라도 있는 항공사를 이름과 함께 알려 주세요. 취소 비율 점검을 시작할 대상이에요.', why: '예약 테이블에서 조건에 맞는 항공사 코드 목록을 먼저 구하고, 그 목록에 속하는 항공사만 마스터에서 읽어요.',
+        sql: `SELECT C~CARRID, C~CARRNAME\n  FROM SCARR AS C\n  WHERE C~CARRID IN ( SELECT B~CARRID\n    FROM SBOOK AS B\n    WHERE B~CANCELLED = 'X' )\n  ORDER BY C~CARRID\n  INTO TABLE @DATA(GT_CANCELCARR).` },
+      { id: 'schedule', level: '고급', topic: T.join, tag: '일정 조회', title: '항공사 노선·운항 일정 한 표', sit: '{P_CARR} 항공사의 노선(출발·도착 도시)과 운항 날짜, 운임을 한 표로 보고 싶다는 문의예요. 정보가 세 테이블에 나뉘어 있어요.', why: '항공사 → 노선 → 운항 일정 순서로 키를 따라 연결하면 한 표가 돼요.',
+        bind: (c, x) => ({ P_CARR: x.pickN('SFLIGHT', 'CARRID', 1)[0] }),
+        sql: `SELECT C~CARRNAME, P~CITYFROM, P~CITYTO, F~FLDATE, F~PRICE\n  FROM SCARR AS C\n  INNER JOIN SPFLI AS P ON P~CARRID = C~CARRID\n  INNER JOIN SFLIGHT AS F ON F~CARRID = P~CARRID AND F~CONNID = P~CONNID\n  WHERE C~CARRID = @P_CARR\n  ORDER BY F~FLDATE, P~CONNID\n  INTO TABLE @DATA(GT_SCHEDULE).` }
+    ]
+  };
+
+  /* 비즈니스 케이스 → 문제. 채점·설명·가상 실행은 프로젝트 소스 문제와 같은 파이프라인(finalize)을 쓴다. */
+  function bizProblem(c, cs, variant) {
+    const sql = stmtText(cs.sql.trim()), flat = flatSql(sql);
+    const x = { pickN: (t, f, n) => pickN(c, t, f, n), quant, quantStr, run: (q, b) => (window.openSqlRunner.run(q, { data: DB(), project: c.project, bindings: b || {} }).rows || []) };
+    const bindings = { ...bindSource(sql, c), ...(cs.bind ? cs.bind(c, x) : {}) };
+    const fill = t => String(t).replace(/\{(\w+)\}/g, (m, n) => { const v = bindings[n]; if (v === undefined) return m; const f = bindField(n); return Array.isArray(v) ? v.map(y => pretty(f, y)).join(', ') : pretty(f, v); });
+    const per = c.project.persona || { dept: '업무팀', who: '담당자' };
+    const story = { who: `${per.dept} · ${per.who}`, tag: cs.tag, sit: quoteFix(fixJosa(fill(cs.sit))), why: quoteFix(fixJosa(fill(cs.why))) };
+    const head = flat.match(/^SELECT\s+(?:SINGLE\s+|DISTINCT\s+)?(.*?)\s+FROM\s+(\w+)/i);
+    const cols = head ? splitComma(head[1]).map(it => { const m = it.match(/\s+AS\s+(\w+)$/i); return m ? m[1] : it.replace(/^\w+~/, ''); }) : [];
+    const tables = uniq([...flat.matchAll(/\b(?:FROM|JOIN)\s+(\w+)/gi)].map(m => m[1].toUpperCase()));
+    const schemaText = tables.filter(t => SCHEMA[t]).map(t => `${t}: ${Object.keys(SCHEMA[t].f).join(', ')}`).join(' · ');
+    const checks = [K.sel, ...pieceList(sql).map(p => (/^INTO\s/i.test(p) ? K.has(p, p, p.replace(/@DATA\(\s*(\w+)\s*\)/i, '@$1')) : K.has(p, p)))];
+    const spec = { name: cs.title, req: '이 업무 요청을 처리하는 SELECT 문 한 개를 작성하세요. 아래 “이 문제에서 해야 할 일”을 모두 만족해야 합니다.', table: tables.join(' + '), schemaText, cols, bindings, story, answer: sql + '.', checks, ordered: /\bORDER BY\b/i.test(sql), level: cs.level, h1: cs.hint };
+    return finalize(c, spec, { topic: cs.topic, level: cs.level, kind: cs.kind || '작성' }, variant);
+  }
+
+  /* 자동완성 컨텍스트: 문제에 연결된 변수·테이블·열·별칭 (문제 문장에 드러난 이름과 프로젝트가 선언한 이름만 사용) */
+  function acContext(c, spec, newAnswer, texts) {
+    const src = String(c.project.source || ''), vars = new Map(), bind = spec.bindings || {};
+    const sv = v => (Array.isArray(v) ? '[' + v.map(x => "'" + x + "'").join(', ') + ']' : typeof v === 'number' ? String(v) : "'" + v + "'");
+    const add = (name, help) => {
+      const n = String(name || '').toUpperCase().replace(/-.*$/, '');
+      if (!/^[A-Z_][A-Z0-9_]*$/.test(n) || /^(DATA|FINAL|ABAP_TRUE|ABAP_FALSE)$/.test(n) || n.length < 2) return;
+      const prev = vars.get(n), b = bind[n] !== undefined ? ` · 가상 값 ${sv(bind[n])}` : '';
+      if (!prev || (!prev.base && help)) vars.set(n, { name: n, base: help || (prev && prev.base) || '', help: (help || (prev && prev.base) || '프로그램 변수') + b });
+    };
+    src.split(/\r?\n/).forEach(line => { const m = line.match(/^\s*(PARAMETERS|SELECT-OPTIONS|DATA|CONSTANTS|STATICS)\s+([A-Za-z_][\w-]*)/i); if (m) add(m[2], ({ PARAMETERS: '선택 화면 입력값(PARAMETERS)', 'SELECT-OPTIONS': '선택 범위(SELECT-OPTIONS)' })[m[1].toUpperCase()] || 'ABAP 변수(DATA)'); });
+    [...src.matchAll(/@DATA\(\s*(\w+)\s*\)/gi)].forEach(m => add(m[1], 'SELECT 결과를 받는 변수'));
+    add(c.rv, '결과를 받는 내부 테이블');
+    Object.keys(bind).forEach(n => add(n));
+    const vis = (texts || []).filter(Boolean).join(' ');
+    [...vis.matchAll(/@([A-Za-z_][\w-]*)/g)].forEach(m => add(m[1]));
+    [...vis.matchAll(/\b((?:P|S|GT|GS|GV|LT|LS|LV)_[A-Z0-9_]+)\b/g)].forEach(m => add(m[1]));
+    const tabs = uniq([...String(spec.table || c.table).split(/\s*\+\s*/), ...(c.project.tables || []), ...[...String(newAnswer || '').matchAll(/\b(?:FROM|JOIN)\s+(\w+)/gi)].map(m => m[1])].map(t => t.toUpperCase()).filter(t => /^[A-Z][A-Z0-9_]*$/.test(t)));
+    const fields = uniq([...(spec.cols || []).map(x => String(x).replace(/^\w+~/, '').replace(/\s+AS\s+\w+$/i, '')), ...(c.fields || []), ...tabs.flatMap(t => (SCHEMA[t] ? Object.keys(SCHEMA[t].f) : []))].filter(f => /^[A-Z][A-Z0-9_]*$/.test(f)));
+    const aliases = uniq([...vis.matchAll(/\bAS\s+([A-Z][A-Z0-9_]*)\b/g)].map(m => m[1]));
+    return { vars: [...vars.values()].slice(0, 30).map(v => ({ name: v.name, help: v.help })), tables: tabs, fields, aliases };
+  }
+
 
   /* ================= 4. 공개 API ================= */
   function build(project, seed, variant = 'projection', opts) {
     const c = ctxOf(project, seed, opts && opts.syntax);
     const m = String(variant).match(/^source_(query|blank)_(\d+)$/);
     if (m) return sourceProblem(c, m[1], Number(m[2]), variant);
+    const bm = String(variant).match(/^biz_(.+)$/);
+    if (bm) { const cs = (BIZ_CASES[c.project.bizKey] || []).find(k => k.id === bm[1]); if (cs) return bizProblem(c, cs, variant); }
     const d = REG[variant] || REG.projection;
     return finalize(c, d.make(c), d, REG[variant] ? variant : 'projection');
   }
@@ -934,13 +1461,16 @@
       } catch (e) { return false; }
     });
     sourceQueries(project.source).forEach((q, i) => { if (classic && NEW_ONLY_SQL.test(q)) return; ids.push('source_query_' + i); if (hideable(q).length) ids.push('source_blank_' + i); });
+    (BIZ_CASES[project.bizKey] || []).forEach(cs => { if (classic && cs.newOnly) return; ids.push('biz_' + cs.id); });
     return ids;
   }
   function meta(project, variant) {
+    const bm = /^biz_(.+)$/.exec(String(variant));
+    if (bm) { const cs = (BIZ_CASES[project.bizKey] || []).find(k => k.id === bm[1]); if (cs) return { topic: cs.topic, level: cs.level, kind: cs.kind || '작성' }; }
     if (REG[variant]) { const d = REG[variant]; return { topic: d.topic, level: d.level, kind: d.kind }; }
     const m = /^source_(query|blank)_(\d+)$/.exec(String(variant));
     if (m) { const [topic, level] = sqlInfo(stmtText(sourceQueries(project.source)[+m[2]] || '')); return { topic, level, kind: m[1] === 'blank' ? '빈칸 채우기' : '프로젝트 코드' }; }
     return { topic: T.basic, level: '기초', kind: '작성' };
   }
-  window.openSqlProjectProblem = { build, variants, meta, topics: Object.values(T) };
+  window.openSqlProjectProblem = { build, variants, meta, topics: Object.values(T), builtins: BUILTINS };
 })();

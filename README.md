@@ -10,7 +10,7 @@ SAP Standard ABAP 7.62 Open SQL 독학용 브라우저 앱입니다. SCARR, SPFL
 py -m https://auagfe-0217.github.io/OpenSql-test/
 ```
 
-브라우저에서 [http://localhost:8000](http://localhost:8000)을 엽니다. `index.html`을 직접 열어도 동작하지만, 로컬 웹 서버 실행을 권장합니다. 종료할 때는 PowerShell 창에서 `Ctrl+C`를 누릅니다.
+브라우저에서 [https://auagfe-0217.github.io/OpenSql-test/](https://auagfe-0217.github.io/OpenSql-test/)을 엽니다. `index.html`을 직접 열어도 동작하지만, 로컬 웹 서버 실행을 권장합니다. 종료할 때는 PowerShell 창에서 `Ctrl+C`를 누릅니다.
 
 ## 주요 기능
 
